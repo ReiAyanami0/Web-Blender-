@@ -241,7 +241,26 @@
   // propre instance de Blender. Mesuré dans Chromium, Blender affiché : 1 309 Mo avec les
   // 32 workers préparés d'avance, 1 112 Mo avec 8, 1 050 Mo avec en plus « --threads 2 »
   // (6 threads tournent alors ; un thread de plus reçoit un worker créé à la demande).
-  var PHONE_LAUNCH = { args: ['--threads', '2'], pool: 6 };
+  //
+  // Material Preview et Rendered lancent EEVEE, qui réserve à lui seul plus de 1 Go de
+  // mémoire graphique (atlas d'ombres de 512 Mo, trois atlas de reflets de 180 Mo...) : un
+  // fichier enregistré ainsi fermait la page quelques secondes après son ouverture. Sur
+  // téléphone, les vues 3D passent donc en Solid à chaque ouverture de fichier, et dès le
+  // démarrage pour l'espace de travail Shading.
+  var PHONE_SOLID_VIEW = [
+    'import bpy',
+    'from bpy.app.handlers import persistent',
+    '@persistent',
+    'def web_blender_solid_view(*_):',
+    '    for screen in bpy.data.screens:',
+    '        for area in screen.areas:',
+    '            for space in area.spaces:',
+    "                if space.type == 'VIEW_3D' and space.shading.type in {'MATERIAL', 'RENDERED'}:",
+    "                    space.shading.type = 'SOLID'",
+    'bpy.app.handlers.load_post.append(web_blender_solid_view)',
+    'web_blender_solid_view()',
+  ].join('\n');
+  var PHONE_LAUNCH = { args: ['--threads', '2', '--python-expr', PHONE_SOLID_VIEW], pool: 6 };
 
   /** Command-line arguments and worker pool for Blender, or null to keep its own. */
   function launchOptions(phone) {

@@ -77,7 +77,67 @@ const LAUNCHER_PATCHES = [
  * choose fewer (Module.pthreadPoolSize): Blender's main loop runs in a thread of its own
  * (PROXY_TO_PTHREAD), so a thread started once the pool is empty gets a new worker.
  */
-const GLUE_PATCHES = [['var pthreadPoolSize = 32;', 'var pthreadPoolSize = Module["pthreadPoolSize"] || 32;']];
+/**
+ * The WebGPU glue never calls destroy() on a buffer or texture Blender lets go of: it
+ * only forgets the JavaScript object, and the graphics memory behind it waits for a
+ * garbage collection that the small JavaScript objects never trigger. Zooming a heavy
+ * scene leaks hundreds of MB that way, until iOS closes the page. The reclaimer of
+ * web/gpu-reclaim.js destroys them once nothing can use them any more.
+ */
+const GPU_RECLAIMER = readFileSync(join(WEB_FILES, 'gpu-reclaim.js'), 'utf8').trim();
+const RECLAIMABLE =
+  'o => (typeof GPUBuffer != "undefined" && o instanceof GPUBuffer) || (typeof GPUTexture != "undefined" && o instanceof GPUTexture)';
+
+const GLUE_PATCHES = [
+  ['var pthreadPoolSize = 32;', 'var pthreadPoolSize = Module["pthreadPoolSize"] || 32;'],
+  [
+    `function _emwgpuDelete(ptr) {
+  ptr >>>= 0;
+  delete WebGPU.Internals.jsObjects[ptr];
+}`,
+    `${GPU_RECLAIMER}
+
+var webBlenderGpu = webBlenderGpuReclaimer(${RECLAIMABLE});
+
+function _emwgpuDelete(ptr) {
+  ptr >>>= 0;
+  var object = WebGPU.Internals.jsObjects[ptr];
+  delete WebGPU.Internals.jsObjects[ptr];
+  webBlenderGpu.release(object);
+}`,
+  ],
+  [
+    '  WebGPU.Internals.jsObjectInsert(ptr, device.createBindGroup(desc));',
+    `  var group = device.createBindGroup(desc);
+  webBlenderGpu.hold(group, desc["entries"].map(entry => entry["resource"]["buffer"] || entry["resource"]));
+  WebGPU.Internals.jsObjectInsert(ptr, group);`,
+  ],
+  [
+    '  WebGPU.Internals.jsObjectInsert(ptr, texture.createView(desc));',
+    `  var view = texture.createView(desc);
+  webBlenderGpu.view(view, texture);
+  WebGPU.Internals.jsObjectInsert(ptr, view);`,
+  ],
+  [
+    '    WebGPU.Internals.jsObjectInsert(texturePtr, context.getCurrentTexture());',
+    `    var current = context.getCurrentTexture();
+    webBlenderGpu.keep(current);
+    WebGPU.Internals.jsObjectInsert(texturePtr, current);`,
+  ],
+  [
+    '  WebGPU.Internals.jsObjectInsert(ptr, device.createCommandEncoder(desc));',
+    `  var encoder = device.createCommandEncoder(desc);
+  webBlenderGpu.encoder(encoder);
+  WebGPU.Internals.jsObjectInsert(ptr, encoder);`,
+  ],
+  [
+    '  WebGPU.Internals.jsObjectInsert(ptr, commandEncoder.finish());',
+    `  var commands = commandEncoder.finish();
+  webBlenderGpu.finished(commandEncoder, commands);
+  WebGPU.Internals.jsObjectInsert(ptr, commands);`,
+  ],
+  ['  queue.submit(cmds);', '  queue.submit(cmds);\n  webBlenderGpu.submitted(cmds);'],
+];
 
 /** Applies [original, replacement] pairs to `file`, each original found exactly once. */
 function patchFile(file, patches) {

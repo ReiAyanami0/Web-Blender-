@@ -136,6 +136,15 @@ s'installer, d'où le rechargement unique de la page.
 - Sans sélecteur de dossier, le dialogue de File → Open ne proposait que de glisser-déposer
   un dossier, impossible sur téléphone. Un remplacement exact dans le lanceur y fait ajouter
   par `web-bootstrap.js` le bouton **Choose files** (voir « Limites connues »).
+- Le code WebGPU de `blender.js` ne détruisait jamais les tampons et textures que Blender
+  lâchait : leur mémoire graphique attendait le ramasse-miettes, qui ne venait pas. Chaque
+  zoom sur une scène un peu lourde en ajoutait des centaines de Mo (1,5 Go après deux
+  pincements sur un fichier de 5 Mo), jusqu'à ce qu'iOS ferme la page, qui se rechargeait.
+  `tools/web/gpu-reclaim.js`, recopié dans `blender.js`, les détruit dès que plus rien ne
+  peut s'en servir : la mémoire graphique reste vers 420 Mo.
+- Sur téléphone, les vues 3D d'un fichier ouvert passent en mode **Solid** : Material
+  Preview et Rendered lancent EEVEE, qui réserve à lui seul plus de 1 Go de mémoire
+  graphique.
 
 ## Limites connues
 
@@ -155,6 +164,8 @@ s'installer, d'où le rechargement unique de la page.
   navigateur.
 - Si un thread de Blender plante pendant le démarrage, la page affiche l'échec, ouvre le
   journal de démarrage et propose de recharger.
+- Sur téléphone et tablette, Material Preview et Rendered (EEVEE) demandent plus de
+  mémoire graphique qu'un téléphone n'en accorde : la page risque d'être fermée.
 - Sur téléphone et tablette, le clavier virtuel ne s'ouvre pas : pas de saisie de texte
   ni de raccourcis clavier. L'interface de Blender, pensée pour la souris, y reste petite.
 - Le fonctionnement sur iPhone et iPad n'a été vérifié qu'en émulation dans Chromium : la
@@ -167,7 +178,8 @@ npm test
 ```
 
 Ils couvrent l'extraction du paquet, les adaptations de la page (y compris le fait de les
-appliquer deux fois), le serveur local et la publication sur `gh-pages`.
+appliquer deux fois), la libération de la mémoire graphique, le serveur local et la
+publication sur `gh-pages`.
 `tools/check-boot.cjs` vérifie en plus que Blender démarre vraiment dans Chromium (voir
 l'en-tête du fichier).
 

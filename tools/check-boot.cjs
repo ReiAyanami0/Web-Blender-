@@ -225,7 +225,11 @@ async function checkPhone(browser, url) {
       await new Promise((r) => setTimeout(r, 1000));
     }
     if (!boot.drawn) problems.push(`phone: Blender drew nothing (status: "${boot.status}")`);
-    if (!/--threads 2$/.test(boot.args || '')) problems.push(`phone: Blender started with "${boot.args}"`);
+    // 2 threads, and 3D views opened in Solid (Material Preview would need more than 1 GB)
+    const args = boot.args || '';
+    if (!/ --threads 2 --python-expr import bpy\n/.test(args) || !/load_post/.test(args) || !/'SOLID'/.test(args)) {
+      problems.push(`phone: Blender started with "${boot.args}"`);
+    }
     if (boot.pool !== 6 || !(boot.workers >= 6 && boot.workers <= 8)) {
       problems.push(`phone: ${boot.workers} workers for a pool of ${boot.pool}, not about 6`);
     }

@@ -185,6 +185,24 @@ test('the page may choose how many threads Blender prepares in advance (32 other
   assert.equal(glue(dir), js, 'adapting twice changes nothing more');
 });
 
+test('GPU buffers and textures Blender lets go of are destroyed, not left to the garbage collector', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const js = glue(dir);
+  assert.match(js, /function webBlenderGpuReclaimer\(/, 'the reclaimer is in the glue, which also runs in workers');
+  assert.match(js, /var webBlenderGpu = webBlenderGpuReclaimer\(/);
+  assert.match(js, /delete WebGPU\.Internals\.jsObjects\[ptr\];\s+webBlenderGpu\.release\(object\);/);
+  assert.match(js, /webBlenderGpu\.hold\(group, /);
+  assert.match(js, /webBlenderGpu\.view\(view, texture\);/);
+  assert.match(js, /webBlenderGpu\.keep\(current\);/);
+  assert.match(js, /webBlenderGpu\.encoder\(encoder\);/);
+  assert.match(js, /webBlenderGpu\.finished\(commandEncoder, commands\);/);
+  assert.match(js, /queue\.submit\(cmds\);\s+webBlenderGpu\.submitted\(cmds\);/);
+  assert.doesNotThrow(() => new Function(js), 'the glue still parses');
+  adaptForWeb(dir);
+  assert.equal(glue(dir), js, 'adapting twice changes nothing more');
+});
+
 test('Emscripten glue other than the known build is rejected', () => {
   const dir = makeSite();
   writeFileSync(join(dir, 'blender.js'), '/* another build */');

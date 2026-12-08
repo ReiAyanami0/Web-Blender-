@@ -194,8 +194,20 @@ const { launchOptions } = load();
 
 test('on a phone, Blender starts with fewer threads, prepared in advance', () => {
   const phone = launchOptions(true);
-  assert.deepEqual([...phone.args], ['--threads', '2']);
+  assert.deepEqual([...phone.args].slice(0, 2), ['--threads', '2']);
   assert.equal(phone.pool, 6);
+});
+
+test('on a phone, a file saved in Material Preview or Rendered opens in Solid view', () => {
+  // EEVEE alone asks for more than 1 GB of graphics memory: the page would be closed.
+  const args = [...launchOptions(true).args];
+  const py = args[args.indexOf('--python-expr') + 1];
+  assert.ok(args.includes('--python-expr'));
+  assert.match(py, /bpy\.app\.handlers\.load_post\.append\(/);
+  assert.match(py, /@persistent/);
+  assert.match(py, /\{'MATERIAL', 'RENDERED'\}/);
+  assert.match(py, /\.shading\.type = 'SOLID'/);
+  assert.match(py, /bpy\.data\.screens/, 'every workspace, the Shading one included');
 });
 
 test('on a computer, Blender starts as it always did', () => {

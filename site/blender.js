@@ -4841,9 +4841,142 @@ function _emwgpuBufferUnmap(bufferPtr) {
   buffer.unmap();
 }
 
+/*
+ * Libère la mémoire graphique des tampons et textures que Blender n'utilise plus.
+ *
+ * Le code de liaison WebGPU d'Emscripten (emdawnwebgpu) ne détruit jamais un GPUBuffer ni
+ * une GPUTexture : quand Blender lâche l'objet, il oublie seulement sa référence JavaScript
+ * et attend le ramasse-miettes. Celui-ci ne voit que de petits objets JavaScript, pas la
+ * mémoire graphique derrière : pendant un zoom, Blender en lâche des centaines de Mo
+ * qui ne reviennent pas, jusqu'à ce que l'iPhone ferme la page.
+ *
+ * Ce script rend à destroy() ce que Dawn natif fait avec ses compteurs de références :
+ * - un objet que garde encore un groupe de liaisons (bind group) ou une vue de texture
+ *   attend que ceux-ci soient lâchés à leur tour ;
+ * - un encodeur de commandes ouvert quand Blender l'a lâché peut encore s'en servir :
+ *   la destruction attend que tous ceux-là soient envoyés à la file (queue.submit) ou
+ *   abandonnés. Blender en garde parfois un ouvert pendant des dizaines d'envois ;
+ * - un tampon en cours de mappage attend la fin du mappage ;
+ * - la texture du canvas n'est jamais détruite : c'est le canvas qui la gère.
+ *
+ * web-patch.mjs le recopie dans blender.js, que chaque worker charge.
+ */
+function webBlenderGpuReclaimer(reclaimable) {
+  var holders = new Map(); // tampon ou texture → nombre d'objets vivants qui le gardent
+  var holds = new WeakMap(); // groupe de liaisons ou vue → tampons et textures gardés
+  var textureOf = new WeakMap(); // vue → sa texture
+  var letGo = new Set(); // lâchés par Blender mais encore gardés
+  var kept = new WeakSet(); // jamais détruits
+  var open = new Set(); // encodeurs ouverts : { seq, commands }
+  var encoders = new WeakMap(); // encodeur ou tampon de commandes → son entrée
+  var seq = 0; // numéro du prochain encodeur
+  var due = []; // { object, seq } : à détruire quand plus aucun encodeur d'avant `seq` n'est ouvert
+
+  function schedule(object) {
+    due.push({ object: object, seq: seq });
+  }
+
+  function unhold(object) {
+    var n = holders.get(object) - 1;
+    if (n > 0) return holders.set(object, n);
+    holders.delete(object);
+    if (letGo.delete(object)) schedule(object);
+  }
+
+  /** `holder` garde `resources` (vues comprises) tant que Blender ne l'a pas lâché. */
+  function hold(holder, resources) {
+    var list = [];
+    for (var i = 0; i < resources.length; i++) {
+      var r = resources[i] && (textureOf.get(resources[i]) || resources[i]);
+      if (r && reclaimable(r)) {
+        list.push(r);
+        holders.set(r, (holders.get(r) || 0) + 1);
+      }
+    }
+    if (list.length) holds.set(holder, list);
+  }
+
+  function oldestOpen() {
+    var oldest = Infinity;
+    open.forEach(function (e) {
+      if (e.seq < oldest) oldest = e.seq;
+    });
+    return oldest;
+  }
+
+  return {
+    hold: hold,
+    /** `view` est une vue de `texture`. */
+    view: function (view, texture) {
+      textureOf.set(view, texture);
+      hold(view, [texture]);
+    },
+    keep: function (object) {
+      kept.add(object);
+    },
+    /** Un encodeur de commandes vient d'être créé. */
+    encoder: function (encoder) {
+      var e = { seq: seq++, commands: null };
+      open.add(e);
+      encoders.set(encoder, e);
+    },
+    /** `encoder` a produit le tampon `commands`, ouvert jusqu'à son envoi. */
+    finished: function (encoder, commands) {
+      var e = encoders.get(encoder);
+      if (!e) return;
+      e.commands = commands;
+      encoders.set(commands, e);
+    },
+    /** Blender a lâché `object`. */
+    release: function (object) {
+      if (!object) return;
+      var e = encoders.get(object);
+      if (e) {
+        encoders.delete(object);
+        // un encodeur lâché après finish() laisse ouvert son tampon de commandes
+        if (object === e.commands || !e.commands) open.delete(e);
+      }
+      var list = holds.get(object);
+      if (list) {
+        holds.delete(object);
+        for (var i = 0; i < list.length; i++) unhold(list[i]);
+      }
+      if (!reclaimable(object) || kept.has(object)) return;
+      if (holders.has(object)) letGo.add(object);
+      else schedule(object);
+    },
+    /** Appelé juste après queue.submit(commands). */
+    submitted: function (commands) {
+      for (var i = 0; i < commands.length; i++) {
+        var e = commands[i] && encoders.get(commands[i]);
+        if (e) open.delete(e);
+      }
+      var oldest = oldestOpen();
+      var later = [];
+      for (var j = 0; j < due.length; j++) {
+        var entry = due[j];
+        if (entry.seq > oldest || entry.object.mapState === 'pending') {
+          later.push(entry);
+          continue;
+        }
+        try {
+          entry.object.destroy();
+        } catch (err) {
+          // appareil perdu : il n'y a plus rien à libérer
+        }
+      }
+      due = later;
+    },
+  };
+}
+
+var webBlenderGpu = webBlenderGpuReclaimer(o => (typeof GPUBuffer != "undefined" && o instanceof GPUBuffer) || (typeof GPUTexture != "undefined" && o instanceof GPUTexture));
+
 function _emwgpuDelete(ptr) {
   ptr >>>= 0;
+  var object = WebGPU.Internals.jsObjects[ptr];
   delete WebGPU.Internals.jsObjects[ptr];
+  webBlenderGpu.release(object);
 }
 
 function _emwgpuDeviceCreateBuffer(devicePtr, descriptor, bufferPtr) {
@@ -5672,7 +5805,9 @@ function _wgpuCommandEncoderFinish(encoderPtr, descriptor) {
   // TODO: Use the descriptor.
   var commandEncoder = WebGPU.getJsObject(encoderPtr);
   var ptr = _emwgpuCreateCommandBuffer(0);
-  WebGPU.Internals.jsObjectInsert(ptr, commandEncoder.finish());
+  var commands = commandEncoder.finish();
+  webBlenderGpu.finished(commandEncoder, commands);
+  WebGPU.Internals.jsObjectInsert(ptr, commands);
   return ptr;
 }
 
@@ -5795,7 +5930,9 @@ var _wgpuDeviceCreateBindGroup = function(devicePtr, descriptor) {
   };
   var device = WebGPU.getJsObject(devicePtr);
   var ptr = _emwgpuCreateBindGroup(0);
-  WebGPU.Internals.jsObjectInsert(ptr, device.createBindGroup(desc));
+  var group = device.createBindGroup(desc);
+  webBlenderGpu.hold(group, desc["entries"].map(entry => entry["resource"]["buffer"] || entry["resource"]));
+  WebGPU.Internals.jsObjectInsert(ptr, group);
   return ptr;
 };
 
@@ -5891,7 +6028,9 @@ function _wgpuDeviceCreateCommandEncoder(devicePtr, descriptor) {
   }
   var device = WebGPU.getJsObject(devicePtr);
   var ptr = _emwgpuCreateCommandEncoder(0);
-  WebGPU.Internals.jsObjectInsert(ptr, device.createCommandEncoder(desc));
+  var encoder = device.createCommandEncoder(desc);
+  webBlenderGpu.encoder(encoder);
+  WebGPU.Internals.jsObjectInsert(ptr, encoder);
   return ptr;
 }
 
@@ -6272,6 +6411,7 @@ var _wgpuQueueSubmit = function(queuePtr, commandCount, commands) {
   var queue = WebGPU.getJsObject(queuePtr);
   var cmds = Array.from((growMemViews(), HEAP32).subarray((((commands) >>> 2)) >>> 0, ((commands + commandCount * 4) >>> 2) >>> 0), id => WebGPU.getJsObject(id));
   queue.submit(cmds);
+  webBlenderGpu.submitted(cmds);
 };
 
 function _wgpuQueueWriteBuffer(queuePtr, bufferPtr, bufferOffset, data, size) {
@@ -6492,7 +6632,9 @@ function _wgpuSurfaceGetCurrentTexture(surfacePtr, surfaceTexturePtr) {
   var context = WebGPU.getJsObject(surfacePtr);
   try {
     var texturePtr = _emwgpuCreateTexture(0);
-    WebGPU.Internals.jsObjectInsert(texturePtr, context.getCurrentTexture());
+    var current = context.getCurrentTexture();
+    webBlenderGpu.keep(current);
+    WebGPU.Internals.jsObjectInsert(texturePtr, current);
     (growMemViews(), HEAPU32)[(((surfaceTexturePtr) + (4)) >>> 2) >>> 0] = texturePtr;
     (growMemViews(), HEAP32)[(((surfaceTexturePtr) + (8)) >>> 2) >>> 0] = 1;
   } catch (ex) {
@@ -6540,7 +6682,9 @@ function _wgpuTextureCreateView(texturePtr, descriptor) {
   }
   var texture = WebGPU.getJsObject(texturePtr);
   var ptr = _emwgpuCreateTextureView(0);
-  WebGPU.Internals.jsObjectInsert(ptr, texture.createView(desc));
+  var view = texture.createView(desc);
+  webBlenderGpu.view(view, texture);
+  WebGPU.Internals.jsObjectInsert(ptr, view);
   return ptr;
 }
 
