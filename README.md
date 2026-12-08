@@ -14,9 +14,13 @@ fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Page
 
 ## Ce qu'il faut pour l'utiliser
 
-- **Un navigateur avec WebGPU** : Chrome ou Edge récent (version 113 ou plus) sur
-  ordinateur, avec l'accélération matérielle activée. Firefox et Safari ne suffisent pas
-  pour l'instant.
+- **Un ordinateur** avec un navigateur WebGPU : Chrome ou Edge récent (version 113 ou
+  plus), avec l'accélération matérielle activée. Firefox et Safari ne suffisent pas pour
+  l'instant.
+- **Pas un téléphone ni une tablette** : Blender occupe environ 1,3 Go de mémoire, plus
+  que ce qu'un iPhone ou un iPad accorde à un onglet, qui se ferme alors en plein
+  chargement. Sur ces appareils, la page l'explique avant de télécharger quoi que ce soit
+  et propose un bouton « Essayer quand même ».
 - **Environ 60 Mo** à télécharger au premier lancement. Le navigateur les garde ensuite
   en cache.
 - Au tout premier chargement, **la page se recharge une fois toute seule** : c'est normal
@@ -102,6 +106,7 @@ s'installer, d'où le rechargement unique de la page.
 - Le voile noir qui cachait le chargement est retiré : la barre de progression reste
   visible pendant le téléchargement.
 - Le lien vers le manifeste est relatif, pour fonctionner sous `/<dépôt>/`.
+- Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement.
 - La marque « Puter Labs » et les cartes de partage qui pointaient vers leur site sont
   retirées. Le crédit et le lien vers les sources restent affichés.
 

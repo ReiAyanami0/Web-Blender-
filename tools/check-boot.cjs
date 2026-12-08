@@ -13,14 +13,18 @@
 // une IP autre que localhost, donc sans service worker possible), la page affiche une
 // erreur lisible au lieu de rester bloquée.
 //
+// Vérifie aussi qu'un téléphone reçoit un avertissement avant tout téléchargement, avec
+// un bouton « Essayer quand même » qui lance bien Blender.
+//
 // Code de sortie 0 si tout est bon, 1 sinon.
 'use strict';
 
 const path = require('node:path');
 
 let chromium;
+let devices;
 try {
-  ({ chromium } = require('playwright'));
+  ({ chromium, devices } = require('playwright'));
 } catch {
   console.error('Playwright est introuvable : npm i -g playwright (ou npx playwright).');
   process.exit(2);
@@ -95,7 +99,41 @@ async function checkBoot(browser, url, screenshot) {
   return problems;
 }
 
-/** Scenario 2: no service worker possible → a readable error, not a frozen splash. */
+/**
+ * Scenario 2: on a phone, Blender (~1.3 GB of memory) would get the tab killed. The page
+ * must say so before downloading anything, and still let the visitor try anyway.
+ */
+async function checkPhone(browser, url) {
+  const context = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await context.newPage();
+  const heavy = [];
+  page.on('request', (r) => { if (/\.(wasm|tar)\.zst$/.test(r.url())) heavy.push(r.url()); });
+  await page.goto(url, { waitUntil: 'load' });
+  await new Promise((r) => setTimeout(r, 4000));
+  const shown = await page.evaluate(() => ({
+    warning: !document.getElementById('gpu-warning').hidden,
+    text: document.getElementById('gpu-warning-text').textContent,
+    button: document.getElementById('start-btn').textContent,
+    navHeight: Math.round(document.querySelector('.top-nav').getBoundingClientRect().height),
+  }));
+  const problems = [];
+  if (shown.navHeight > 80) problems.push(`phone: the top bar wraps onto several lines (${shown.navHeight}px tall)`);
+  if (!shown.warning || !/ordinateur/.test(shown.text)) problems.push(`phone: no clear notice (${JSON.stringify(shown)})`);
+  if (heavy.length) problems.push('phone: downloads started before any choice: ' + heavy.join(', '));
+  if (shown.button === 'Essayer quand même') {
+    await page.click('#start-btn');
+    const started = Date.now();
+    while (!heavy.length && Date.now() - started < 30000) await new Promise((r) => setTimeout(r, 500));
+    if (!heavy.length) problems.push('phone: "Essayer quand même" did not start the download');
+  } else {
+    problems.push(`phone: no "Essayer quand même" button (got "${shown.button}")`);
+  }
+  await context.close();
+  console.log(`phone: notice=${shown.warning} downloads-after-choice=${heavy.length > 0}`);
+  return problems;
+}
+
+/** Scenario 3: no service worker possible → a readable error, not a frozen splash. */
 async function checkInsecure(browser, url) {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -119,6 +157,7 @@ async function checkInsecure(browser, url) {
   let problems = [];
   try {
     problems = await checkBoot(browser, `http://localhost:${port}${BASE}`, opts.screenshot);
+    problems = problems.concat(await checkPhone(browser, `http://localhost:${port}${BASE}`));
     if (opts.insecureHost) {
       problems = problems.concat(await checkInsecure(browser, `http://${opts.insecureHost}:${port}${BASE}`));
     }

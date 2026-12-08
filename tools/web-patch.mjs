@@ -20,12 +20,10 @@ const HEAD_META = `<title>Blender dans le navigateur</title>
     <meta name="theme-color" content="#181818" />
     <meta name="color-scheme" content="dark" />`;
 
-const NAV_CREDIT = `<div class="nav-left">
-          <span class="nav-brand-label">
-            Portage WebAssembly :
-            <a href="${SOURCE_URL}" target="_blank" rel="noreferrer">HeyPuter/blender-wasm</a>
-            · Blender et ce portage sont sous licence GPL
-          </span>
+// Short on purpose: .nav-brand-label is a flex box, so a long credit wraps into narrow
+// columns on a phone. The credit and the source link live in the right-hand link.
+const NAV_LEFT = `<div class="nav-left">
+          <span class="nav-brand-label">Blender</span>
         </div>`;
 
 /** Each patch: `done` matches the adapted markup, `from` the original one. */
@@ -56,15 +54,15 @@ const INDEX_PATCHES = [
   },
   {
     name: 'Puter brand in the top bar',
-    done: /Portage WebAssembly :/,
+    done: /<div class="nav-left">\s*<span class="nav-brand-label">Blender<\/span>/,
     from: /<div class="nav-left">[\s\S]*?<\/div>/,
-    to: () => NAV_CREDIT,
+    to: () => NAV_LEFT,
   },
   {
-    name: 'source link label',
-    done: /GitHub \(sources\)/,
+    name: 'port credit and source link',
+    done: /HeyPuter\/blender-wasm \(GPL\)/,
     from: /(<a class="nav-link" href=")https:\/\/github\.com\/heyputer\/blender-wasm("[\s\S]*?<\/svg>\s*)GitHub/,
-    to: (_m, pre, mid) => `${pre}${SOURCE_URL}${mid}GitHub (sources)`,
+    to: (_m, pre, mid) => `${pre}${SOURCE_URL}${mid}HeyPuter/blender-wasm (GPL)`,
   },
 ];
 
