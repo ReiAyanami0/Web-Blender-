@@ -43,17 +43,23 @@ node tools/serve.mjs site 8080 --no-isolation          # sans ces en-têtes, com
 node tools/serve.mjs site 8080 --base /Web-Blender-/   # sous un sous-chemin, comme GitHub Pages
 ```
 
-## Mettre en ligne sur GitHub Pages
+## En ligne
 
-1. Dans le dépôt sur GitHub : **Settings → Pages → Build and deployment → Source :
-   « GitHub Actions »**.
-2. Pousser sur `main`, ou lancer le workflow **« Déployer sur GitHub Pages »** à la main
-   depuis l'onglet **Actions**.
-3. Le site est alors disponible à l'adresse `https://<utilisateur>.github.io/<dépôt>/`.
+**https://reiayanami0.github.io/Web-Blender-/**
 
-Le workflow (`.github/workflows/pages.yml`) lance les tests puis publie le dossier
-`site/` tel quel. N'importe quel autre hébergeur de fichiers statiques convient aussi :
-il suffit de publier le contenu de `site/`.
+GitHub Pages sert la branche `gh-pages`, qui contient une copie de `site/`. Elle se met à
+jour toute seule : à chaque push sur la branche par défaut, le workflow
+**« Publier sur GitHub Pages »** (`.github/workflows/pages.yml`) lance les tests puis
+recopie `site/` dans `gh-pages`. On peut aussi le lancer à la main depuis l'onglet
+**Actions**, ou publier depuis son ordinateur :
+
+```bash
+bash tools/publish-gh-pages.sh
+```
+
+Pour une copie de ce dépôt ailleurs : **Settings → Pages → « Deploy from a branch »**,
+branche `gh-pages`, dossier `/ (root)`. N'importe quel autre hébergeur de fichiers
+statiques convient aussi : il suffit de publier le contenu de `site/`.
 
 ## Mettre à jour Blender
 
@@ -81,6 +87,7 @@ d'erreur au lieu de produire une page à moitié modifiée.
 | `tools/extract-swbn.mjs` | extrait un `.swbn` (format CBOR) dans `site/` |
 | `tools/web-patch.mjs` | adapte la page ChromeOS pour le web |
 | `tools/serve.mjs` | serveur local |
+| `tools/publish-gh-pages.sh` | copie `site/` dans la branche `gh-pages` |
 
 **Pourquoi un service worker ?** Blender utilise plusieurs threads, ce qui demande
 `SharedArrayBuffer`. Les navigateurs ne l'autorisent que sur une page « isolée », servie
@@ -114,8 +121,9 @@ npm test
 ```
 
 Ils couvrent l'extraction du paquet, les adaptations de la page (y compris le fait de les
-appliquer deux fois) et le serveur local. `tools/check-boot.cjs` vérifie en plus que
-Blender démarre vraiment dans Chromium (voir l'en-tête du fichier).
+appliquer deux fois), le serveur local et la publication sur `gh-pages`.
+`tools/check-boot.cjs` vérifie en plus que Blender démarre vraiment dans Chromium (voir
+l'en-tête du fichier).
 
 ## Crédits et licence
 

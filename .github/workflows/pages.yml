@@ -1,27 +1,27 @@
 # Publie le dossier site/ sur GitHub Pages.
-# À activer une fois : Settings → Pages → Build and deployment → Source : « GitHub Actions ».
-name: Déployer sur GitHub Pages
+#
+# GitHub Pages sert la branche gh-pages (Settings → Pages → « Deploy from a branch »,
+# branche gh-pages, dossier / (root)). À chaque push sur la branche par défaut du dépôt,
+# ce workflow lance les tests puis recopie site/ dans gh-pages (rien si site/ n'a pas
+# changé). Il peut aussi être lancé à la main depuis l'onglet Actions.
+name: Publier sur GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches-ignore: [gh-pages]
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  publish:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,11 +32,9 @@ jobs:
       - name: Tests des outils
         run: npm test
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publier site/ sur gh-pages
+        run: |
+          # Commits de publication au nom du propriétaire du dépôt.
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          bash tools/publish-gh-pages.sh site origin gh-pages
