@@ -1078,7 +1078,7 @@ var PThread = {
     }
   },
   initMainThread() {
-    var pthreadPoolSize = 32;
+    var pthreadPoolSize = Module["pthreadPoolSize"] || 32;
     // Start loading up the Worker pool, if requested.
     while (pthreadPoolSize--) {
       PThread.allocateUnusedWorker();
