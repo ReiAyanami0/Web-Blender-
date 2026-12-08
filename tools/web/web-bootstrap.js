@@ -382,17 +382,20 @@
 
   function askOnPhone(proceed) {
     whenDomReady(function () {
+      var card = byId('stage-card');
       var warning = byId('gpu-warning');
       var text = byId('gpu-warning-text');
       var btn = byId('start-btn');
       var status = byId('splash-status');
-      if (!warning || !text || !btn) return proceed();
+      if (!card || !warning || !text || !btn) return proceed();
       text.textContent =
         "Blender a besoin d'un ordinateur. Sur un téléphone ou une tablette, il demande plus " +
         "de mémoire (environ 1,3 Go) que le navigateur n'en accorde à une page : l'onglet " +
         'risque de se fermer avant la fin du chargement, qui pèse aussi environ 60 Mo. ' +
         'Ouvrez plutôt cette page dans Chrome ou Edge sur un ordinateur.';
       warning.hidden = false;
+      // Rien ne se charge : la carte ne montre ni étapes ni progression (voir launcher.css).
+      card.setAttribute('data-notice', 'phone');
       setText(status, 'Appareil mobile détecté : rien n’a été téléchargé.');
       btn.textContent = 'Essayer quand même';
       btn.disabled = false;
@@ -403,6 +406,7 @@
         btn.textContent = 'Lancer Blender';
         btn.disabled = true;
         warning.hidden = true;
+        card.removeAttribute('data-notice');
         setText(status, 'Préparation…');
         session('set', PHONE_OK_KEY, '1');
         proceed();

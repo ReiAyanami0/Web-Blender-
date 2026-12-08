@@ -73,16 +73,23 @@ async function checkBoot(browser, url, screenshot) {
           ack.checked = true;
           ack.dispatchEvent(new Event('change', { bubbles: true }));
         }
+        const steps = [...document.querySelectorAll('.steps li[data-step]')].map(
+          (li) => li.dataset.step + ':' + li.dataset.state,
+        );
+        const checks = [...document.querySelectorAll('.checks li')].map((li) => li.id + ':' + li.dataset.state);
         return {
           isolated: self.crossOriginIsolated,
           drawn: !!(window.__BGUI__ && window.__BGUI__.window),
           status: (document.getElementById('splash-status') || {}).textContent || '',
+          steps: steps.join(' '),
+          checks: checks.join(' '),
+          otherRepo: /puter/i.test(document.documentElement.outerHTML),
         };
       });
     } catch {
       // the one-time reload destroyed the execution context: keep polling
     }
-    if (state.drawn || /Failed to start/.test(state.status || '')) break;
+    if (state.drawn || /Échec du démarrage/.test(state.status || '')) break;
     await new Promise((r) => setTimeout(r, 1000));
   }
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -95,7 +102,16 @@ async function checkBoot(browser, url, screenshot) {
   if (!state.drawn) problems.push(`Blender drew nothing after ${seconds}s (status: "${state.status}")`);
   if (navigations > 2) problems.push(`${navigations} page loads: reload loop`);
   if (errors.length) problems.push('page errors: ' + errors.join(' | '));
+  if (state.drawn && !/^Démarrage de Blender/.test(state.status)) problems.push(`status not in French: "${state.status}"`);
+  if (state.drawn && state.steps !== 'download:done decompress:done start:active') {
+    problems.push(`launch steps not followed: ${state.steps}`);
+  }
+  if (!/check-webgpu:(ok|warn) check-threads:ok check-device:ok/.test(state.checks || '')) {
+    problems.push(`browser checks wrong: ${state.checks}`);
+  }
+  if (state.otherRepo) problems.push('the page mentions another repository');
   console.log(`boot: isolated=${state.isolated} drawn=${state.drawn} loads=${navigations} time=${seconds}s`);
+  console.log(`boot: status="${state.status}" steps="${state.steps}" checks="${state.checks}"`);
   return problems;
 }
 
@@ -115,11 +131,15 @@ async function checkPhone(browser, url) {
     text: document.getElementById('gpu-warning-text').textContent,
     button: document.getElementById('start-btn').textContent,
     navHeight: Math.round(document.querySelector('.top-nav').getBoundingClientRect().height),
+    device: document.getElementById('check-device').dataset.state,
+    progressShown: getComputedStyle(document.querySelector('.steps')).display !== 'none',
   }));
   const problems = [];
   if (shown.navHeight > 80) problems.push(`phone: the top bar wraps onto several lines (${shown.navHeight}px tall)`);
   if (!shown.warning || !/ordinateur/.test(shown.text)) problems.push(`phone: no clear notice (${JSON.stringify(shown)})`);
   if (heavy.length) problems.push('phone: downloads started before any choice: ' + heavy.join(', '));
+  if (shown.progressShown) problems.push('phone: the launch steps show although nothing is loading');
+  if (shown.device !== 'warn') problems.push(`phone: the device check is "${shown.device}", not a warning`);
   if (shown.button === 'Essayer quand même') {
     await page.click('#start-btn');
     const started = Date.now();
@@ -139,12 +159,18 @@ async function checkInsecure(browser, url) {
   const page = await context.newPage();
   await page.goto(url, { waitUntil: 'load' });
   await new Promise((r) => setTimeout(r, 2000));
-  const status = await page.evaluate(() => (document.getElementById('splash-status') || {}).textContent || '');
+  const { status, threads } = await page.evaluate(() => ({
+    status: (document.getElementById('splash-status') || {}).textContent || '',
+    threads: document.getElementById('check-threads').dataset.state,
+  }));
   await context.close();
   console.log(`insecure origin: "${status}"`);
-  return /Failed to start: this page needs cross-origin isolation/.test(status)
-    ? []
-    : [`insecure origin shows no clear error (status: "${status}")`];
+  const problems = [];
+  if (!/^Échec du démarrage : cette page doit être ouverte en HTTPS/.test(status)) {
+    problems.push(`insecure origin shows no clear error (status: "${status}")`);
+  }
+  if (threads !== 'bad') problems.push(`insecure origin: the multithread check is "${threads}", not an error`);
+  return problems;
 }
 
 (async () => {

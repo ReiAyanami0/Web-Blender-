@@ -102,13 +102,15 @@ s'installer, d'où le rechargement unique de la page.
 
 **Ce qui a changé par rapport au paquet ChromeOS :**
 
+- La page d'accueil est remplacée par une nouvelle page de lancement, « Web Blender »,
+  en français (`tools/web/index.html` et `tools/web/launcher.css`) : description, étapes
+  du lancement, progression, vérifications du navigateur (WebGPU, multithread,
+  ordinateur) et journal de démarrage. Le seul lien affiché mène au code source de ce
+  dépôt. Le script du lanceur d'origine est gardé tel quel ; `web-bootstrap.js` traduit
+  ses messages en français.
 - `iwa-bootstrap.js`, propre à ChromeOS, est remplacé par `web-bootstrap.js`.
-- Le voile noir qui cachait le chargement est retiré : la barre de progression reste
-  visible pendant le téléchargement.
 - Le lien vers le manifeste est relatif, pour fonctionner sous `/<dépôt>/`.
 - Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement.
-- La marque « Puter Labs » et les cartes de partage qui pointaient vers leur site sont
-  retirées. Le crédit et le lien vers les sources restent affichés.
 
 ## Limites connues
 

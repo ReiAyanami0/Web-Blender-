@@ -137,6 +137,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(`extracted ${n} files into ${join(outDir)}`);
   if (!raw) {
     adaptForWeb(outDir);
-    console.log('adapted for the web (web-bootstrap.js, coi-sw.js, app.webmanifest)');
+    console.log('adapted for the web (launch page, launcher.css, web-bootstrap.js, coi-sw.js, app.webmanifest)');
   }
 }

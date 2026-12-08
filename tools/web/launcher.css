@@ -18,7 +18,7 @@
   --select: #4772b3;
   --ok: #8bdc00;
   --bad: #ff5f5f;
-  --grid: #323232;
+  --grid: #353535;
   --ui: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
 }
@@ -70,33 +70,36 @@ body {
   display: none;
 }
 
-/* The one bold element: the 3D viewport floor, with its grid and its two axes,
-   seen in perspective behind the page. */
+/* The one bold element: the floor of Blender's 3D viewport, its grid and its red X
+   and green Y axes, seen in perspective behind the page. The plane is tilted about its
+   bottom edge; with this perspective and angle its horizon sits about 440px above the
+   bottom of the window (perspective × cot(angle) − 80px). The green axis starts right
+   of the page column so that it never crosses the text below the launch panel. */
 .floor {
   position: fixed;
-  left: -60vw;
-  right: -60vw;
-  bottom: -8vh;
-  height: 72vh;
+  left: -100vw;
+  right: -100vw;
+  bottom: -80px;
+  height: 3000px;
   pointer-events: none;
   background:
-    linear-gradient(to right, transparent calc(50% - 1.5px), var(--axis-y) calc(50% - 1.5px), var(--axis-y) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
-    linear-gradient(to bottom, transparent calc(42% - 1.5px), var(--axis-x) calc(42% - 1.5px), var(--axis-x) calc(42% + 1.5px), transparent calc(42% + 1.5px)),
-    repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px 72px),
-    repeating-linear-gradient(to bottom, var(--grid) 0 1px, transparent 1px 72px);
-  background-position: center;
-  transform: perspective(520px) rotateX(64deg);
+    linear-gradient(to right, transparent calc(59.5% - 2px), var(--axis-y) calc(59.5% - 2px), var(--axis-y) calc(59.5% + 2px), transparent calc(59.5% + 2px)),
+    linear-gradient(to top, transparent 1040px, var(--axis-x) 1040px, var(--axis-x) 1044px, transparent 1044px),
+    repeating-linear-gradient(to right, var(--grid) 0 2px, transparent 2px 80px),
+    repeating-linear-gradient(to top, var(--grid) 0 2px, transparent 2px 80px);
+  background-position: 50% 0;
+  transform: perspective(900px) rotateX(60deg);
   transform-origin: 50% 100%;
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 45%, transparent 85%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 45%, transparent 85%);
-  opacity: 0.75;
+  -webkit-mask-image: linear-gradient(to top, #000 0, #000 500px, transparent 2300px);
+  mask-image: linear-gradient(to top, #000 0, #000 500px, transparent 2300px);
+  opacity: 0.8;
   animation: floor-in 1.2s ease-out both;
 }
 
 @keyframes floor-in {
   from {
     opacity: 0;
-    transform: perspective(520px) rotateX(72deg);
+    transform: perspective(900px) rotateX(68deg);
   }
 }
 
@@ -274,6 +277,17 @@ body {
   line-height: 1.5;
 }
 
+/* Phone notice: nothing is loading, so no steps and no progress bar. */
+#stage-card[data-notice="phone"] .steps,
+#stage-card[data-notice="phone"] .progress-track,
+#stage-card[data-notice="phone"] .percent {
+  display: none;
+}
+
+#stage-card[data-notice="phone"] .progress-meta {
+  margin-top: 0;
+}
+
 .notice[hidden],
 .ack[hidden] {
   display: none;
@@ -402,8 +416,11 @@ body {
   border-radius: 6px;
   background: #181818;
   font: 12px/1.5 var(--mono);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.console-line {
+  white-space: pre-wrap;
 }
 
 .log-box:empty::before {
@@ -448,6 +465,11 @@ body {
 
   .launch-panel {
     padding: 16px;
+  }
+
+  .steps {
+    gap: 8px 14px;
+    font-size: 13px;
   }
 }
 

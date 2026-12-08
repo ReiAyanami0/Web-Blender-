@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Blender",
-  "short_name": "Blender",
-  "description": "Blender compilé en WebAssembly avec un rendu WebGPU, directement dans un onglet du navigateur.",
+  "name": "Web Blender",
+  "short_name": "Web Blender",
+  "description": "Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur.",
   "version": "1.0.5",
   "start_url": "./index.html",
   "scope": "./",
