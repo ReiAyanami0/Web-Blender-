@@ -1,107 +1,75 @@
 // Turns the site extracted from the ChromeOS Isolated Web App bundle into a plain
 // web page that works on any static host, GitHub Pages included.
 //
+// The page is replaced by the launch page in tools/web/ (index.html, launcher.css),
+// wired to the launcher script of the original page, which is kept as is.
+//
 // Every change is idempotent: running it on an already adapted site changes nothing.
-// A page that matches neither the original nor the adapted markup is rejected, so a
-// future upstream bundle with a different index.html gets noticed instead of being
-// half-patched.
+// A page in which no launcher script can be found is rejected, so a future upstream
+// bundle with a different index.html gets noticed instead of being half-adapted.
 import { readFileSync, writeFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WEB_FILES = join(dirname(fileURLToPath(import.meta.url)), 'web');
-const SOURCE_URL = 'https://github.com/HeyPuter/blender-wasm';
 
-const HEAD_META = `<title>Blender dans le navigateur</title>
-    <meta
-      name="description"
-      content="Blender compilé en WebAssembly avec un rendu WebGPU : la vraie interface de Blender, directement dans un onglet du navigateur."
-    />
-    <meta name="theme-color" content="#181818" />
-    <meta name="color-scheme" content="dark" />`;
+/** Name and description shared by the page and the app manifest. */
+const APP_NAME = 'Web Blender';
+const APP_DESCRIPTION = 'Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur.';
 
-// Short on purpose: .nav-brand-label is a flex box, so a long credit wraps into narrow
-// columns on a phone. The credit and the source link live in the right-hand link.
-const NAV_LEFT = `<div class="nav-left">
-          <span class="nav-brand-label">Blender</span>
-        </div>`;
+/**
+ * The launcher script the page starts: the module entry of the original page, or the
+ * data-app attribute of a page this script already wrote. Null for any other page.
+ */
+function launcherEntry(page) {
+  const original = page.match(/<script type="module"[^>]*\ssrc="([^"]+)"[^>]*><\/script>/);
+  const adapted = page.match(/<script src="\.\/web-bootstrap\.js" data-app="([^"]+)"><\/script>/);
+  return (original || adapted || [])[1] || null;
+}
 
-/** Each patch: `done` matches the adapted markup, `from` the original one. */
-const INDEX_PATCHES = [
-  {
-    name: 'page metadata (Puter title and share cards)',
-    done: /<title>Blender dans le navigateur<\/title>/,
-    from: /<title>[\s\S]*?<meta name="twitter:image:alt"[^>]*\/>/,
-    to: () => HEAD_META,
-  },
-  {
-    name: 'web manifest link',
-    done: /<link rel="manifest" href="\.\/app\.webmanifest" \/>/,
-    from: /<link rel="manifest" href="\/\.well-known\/manifest\.webmanifest" \/>/,
-    to: () => '<link rel="manifest" href="./app.webmanifest" />',
-  },
-  {
-    name: 'bootstrap scripts',
-    done: /<script src="\.\/web-bootstrap\.js" data-app="[^"]+"><\/script>/,
-    from: /(?:<!-- Repackaged as an Isolated Web App[\s\S]*?-->\s*)?<script src="\.\/iwa-bootstrap\.js"><\/script>\s*<script type="module" crossorigin src="([^"]+)"><\/script>/,
-    to: (_m, entry) => `<script src="./web-bootstrap.js" data-app="${entry}"></script>`,
-  },
-  {
-    name: 'IWA boot veil',
-    done: /^(?![\s\S]*iwa-boot-veil)/,
-    from: /\s*<!-- Boot veil:[\s\S]*?-->\s*<div id="iwa-boot-veil"[^>]*><\/div>/,
-    to: () => '',
-  },
-  {
-    name: 'Puter brand in the top bar',
-    done: /<div class="nav-left">\s*<span class="nav-brand-label">Blender<\/span>/,
-    from: /<div class="nav-left">[\s\S]*?<\/div>/,
-    to: () => NAV_LEFT,
-  },
-  {
-    name: 'port credit and source link',
-    done: /HeyPuter\/blender-wasm \(GPL\)/,
-    from: /(<a class="nav-link" href=")https:\/\/github\.com\/heyputer\/blender-wasm("[\s\S]*?<\/svg>\s*)GitHub/,
-    to: (_m, pre, mid) => `${pre}${SOURCE_URL}${mid}HeyPuter/blender-wasm (GPL)`,
-  },
-];
-
-function adaptIndex(file) {
-  let page = readFileSync(file, 'utf8');
-  for (const patch of INDEX_PATCHES) {
-    if (patch.done.test(page)) continue;
-    if (!patch.from.test(page)) {
-      throw new Error(`${file}: unexpected markup, cannot apply "${patch.name}"`);
-    }
-    page = page.replace(patch.from, patch.to);
+/**
+ * Replaces index.html with the launch page template (tools/web/index.html), wired to
+ * the same launcher entry, and deletes the original page's own stylesheets.
+ */
+function adaptIndex(dir) {
+  const file = join(dir, 'index.html');
+  const page = readFileSync(file, 'utf8');
+  const entry = launcherEntry(page);
+  if (!entry) throw new Error(`${file}: unexpected markup, cannot find the launcher entry`);
+  for (const [, href] of page.matchAll(/<link rel="stylesheet"[^>]*href="\.\/(assets\/[\w.-]+\.css)"/g)) {
+    rmSync(join(dir, href), { force: true });
   }
-  writeFileSync(file, page);
+  const template = readFileSync(join(WEB_FILES, 'index.html'), 'utf8');
+  writeFileSync(file, template.replace('{{APP_ENTRY}}', entry));
 }
 
 function adaptManifest(dir) {
   const iwaManifest = join(dir, '.well-known', 'manifest.webmanifest');
-  if (!existsSync(iwaManifest)) return; // already adapted
-  const m = JSON.parse(readFileSync(iwaManifest, 'utf8'));
+  const webManifest = join(dir, 'app.webmanifest');
+  const source = existsSync(iwaManifest) ? iwaManifest : webManifest;
+  if (!existsSync(source)) return;
+  const m = JSON.parse(readFileSync(source, 'utf8'));
   delete m.permissions_policy; // Isolated Web App only
   Object.assign(m, {
     id: './',
     start_url: './index.html',
     scope: './',
-    description:
-      'Blender compilé en WebAssembly avec un rendu WebGPU, directement dans un onglet du navigateur.',
+    name: APP_NAME,
+    short_name: APP_NAME,
+    description: APP_DESCRIPTION,
   });
   m.icons = (m.icons || []).map((icon) => ({ ...icon, src: icon.src.replace(/^\/+/, '') }));
-  writeFileSync(join(dir, 'app.webmanifest'), JSON.stringify(m, null, 2) + '\n');
+  writeFileSync(webManifest, JSON.stringify(m, null, 2) + '\n');
   rmSync(join(dir, '.well-known'), { recursive: true, force: true });
 }
 
 /** Adapts the extracted site in `dir` for the open web (see the header comment). */
 export function adaptForWeb(dir) {
-  adaptIndex(join(dir, 'index.html'));
+  adaptIndex(dir);
   adaptManifest(dir);
-  for (const name of ['web-bootstrap.js', 'coi-sw.js']) {
+  for (const name of ['web-bootstrap.js', 'coi-sw.js', 'launcher.css']) {
     copyFileSync(join(WEB_FILES, name), join(dir, name));
   }
-  // IWA-only script, and the Puter-branded share card no page references any more.
+  // IWA-only script, and the original share card no page references any more.
   for (const name of ['iwa-bootstrap.js', 'og_card.png']) rmSync(join(dir, name), { force: true });
 }

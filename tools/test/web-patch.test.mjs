@@ -17,6 +17,9 @@ function makeSite() {
   writeFileSync(join(dir, 'iwa-bootstrap.js'), '/* iwa */');
   writeFileSync(join(dir, 'manifest.json'), '{"blender.wasm.zst": 1}');
   writeFileSync(join(dir, 'og_card.png'), 'puter-branded share card');
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'assets/index-C7fpELON.css'), '#stage-card.puter-branded{}');
+  writeFileSync(join(dir, 'assets/index-ik7j_WkV.js'), '/* launcher */');
   return dir;
 }
 
@@ -52,14 +55,63 @@ test('the web manifest becomes a relative app.webmanifest and manifest.json is l
   assert.equal(readFileSync(join(dir, 'manifest.json'), 'utf8'), '{"blender.wasm.zst": 1}');
 });
 
-test('Puter branding and share cards are removed but the port credit and source link stay', () => {
+const OWN_REPO = 'https://github.com/ReiAyanami0/Web-Blender-';
+
+/** Every element the upstream launcher looks up (getElementById / querySelector). */
+const LAUNCHER_IDS = [
+  'splash', 'splash-shell', 'stage-card', 'splash-status', 'progress-phase', 'progress-percent',
+  'progress-fill', 'console-output', 'start-btn', 'gpu-warning', 'gpu-warning-text',
+  'gpu-ack-row', 'gpu-ack', 'canvas',
+];
+
+test('the page mentions no other repository and links only to this project', () => {
   const dir = makeSite();
   adaptForWeb(dir);
   const page = html(dir);
-  assert.doesNotMatch(page, /developer\.puter\.com|og:image|twitter:|Puter Labs|labs-badge/);
-  assert.match(page, /href="https:\/\/github\.com\/HeyPuter\/blender-wasm"/);
-  assert.match(page, /GPL/);
-  assert.ok(!existsSync(join(dir, 'og_card.png')), 'Puter-branded share image removed');
+  assert.doesNotMatch(page, /puter/i);
+  assert.doesNotMatch(page, /og:image|twitter:/);
+  const github = [...page.matchAll(/href="(https:\/\/github\.com[^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(github)], [OWN_REPO]);
+  assert.ok(!existsSync(join(dir, 'og_card.png')), 'share image removed');
+});
+
+test('the launch page is the French "Web Blender" page', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const page = html(dir);
+  assert.match(page, /<html lang="fr"/);
+  assert.match(page, /<title>Web Blender<\/title>/);
+  assert.match(page, /<h1[^>]*>Web Blender<\/h1>/);
+  assert.match(page, />Lancer Blender</);
+});
+
+test('the page keeps every element the launcher needs', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const page = html(dir);
+  for (const id of LAUNCHER_IDS) assert.match(page, new RegExp(`id="${id}"`), id);
+  assert.match(page, /class="stage[ "]/);
+  assert.match(page, /class="progress-track[ "]/);
+});
+
+test('the upstream stylesheet is replaced by launcher.css', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const page = html(dir);
+  assert.match(page, /<link rel="stylesheet" href="\.\/launcher\.css" \/>/);
+  assert.doesNotMatch(page, /index-C7fpELON\.css/);
+  assert.ok(!existsSync(join(dir, 'assets/index-C7fpELON.css')));
+  assert.ok(existsSync(join(dir, 'launcher.css')));
+  assert.doesNotMatch(readFileSync(join(dir, 'launcher.css'), 'utf8'), /puter/i);
+  assert.ok(existsSync(join(dir, 'assets/index-ik7j_WkV.js')), 'the launcher itself stays');
+});
+
+test('the app manifest is named Web Blender', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const m = JSON.parse(readFileSync(join(dir, 'app.webmanifest'), 'utf8'));
+  assert.equal(m.name, 'Web Blender');
+  assert.equal(m.short_name, 'Web Blender');
 });
 
 test('adapting twice gives the same page as adapting once', () => {
