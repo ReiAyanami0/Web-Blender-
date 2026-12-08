@@ -17,8 +17,9 @@
 // avertissement avant tout téléchargement, avec les gestes et un bouton « Launch Blender »,
 // et qu'après un onglet fermé faute de mémoire la page dit à quelle étape ; qu'un navigateur qui refuse
 // le stockage de fichiers (onglet privé sur iPhone) est arrêté avant le téléchargement ;
-// et qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
-// sans fin.
+// qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
+// sans fin ; et que, sans sélecteur de dossier (Safari sur iPhone et iPad), un fichier
+// .blend enregistré (téléchargé) se rouvre par « Choose files ».
 //
 // Code de sortie 0 si tout est bon, 1 sinon.
 'use strict';
@@ -374,6 +375,84 @@ async function checkThreadFailure(browser, root) {
   return problems;
 }
 
+/**
+ * Scenario 6: a browser without a folder picker, like Safari on iPhone and iPad. Saving
+ * downloads the .blend; File → Open offers the device's file chooser, and the file picked
+ * there opens in Blender.
+ */
+async function checkPickedFiles(browser, url) {
+  const problems = [];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, acceptDownloads: true });
+  await context.addInitScript(() => {
+    delete Window.prototype.showDirectoryPicker;
+    delete window.showDirectoryPicker;
+  });
+  const page = await context.newPage();
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  await page.goto(url, { waitUntil: 'load' });
+  const started = Date.now();
+  let drawn = false;
+  while (!drawn && Date.now() - started < BOOT_TIMEOUT_MS) {
+    drawn = await page.evaluate(() => {
+      const ack = document.getElementById('gpu-ack');
+      if (ack && !document.getElementById('gpu-ack-row').hidden && !ack.checked) {
+        ack.checked = true;
+        ack.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return !!(window.__BGUI__ && window.__BGUI__.window);
+    }).catch(() => false); // the one-time reload destroys the execution context
+    if (!drawn) await pause(1000);
+  }
+  if (!drawn) {
+    await context.close();
+    return ['picked files: Blender drew nothing'];
+  }
+  await pause(8000);
+  await page.mouse.click(640, 792); // the status bar: closes Blender's splash
+  await pause(3000);
+  await page.mouse.move(640, 400);
+
+  // Save: without a folder picker, the .blend is downloaded.
+  const download = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+  await page.keyboard.press('Control+s');
+  const saved = await download;
+  const blend = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'web-blender-')), 'e2e-picked.blend');
+  if (saved) await saved.saveAs(blend);
+  if (!saved || !/\.blend$/.test(saved.suggestedFilename()) || fs.statSync(blend).size < 10000) {
+    await context.close();
+    return [`picked files: saving did not download a .blend (${saved && saved.suggestedFilename()})`];
+  }
+
+  // File → Open: the dialog offers the device's file chooser.
+  await page.keyboard.press('Escape');
+  await pause(1000);
+  await page.keyboard.press('Control+o');
+  await pause(3000);
+  const dialog = await page.evaluate(() => (document.getElementById('localdir-dropzone') || {}).innerText || '');
+  if (!/Choose files/.test(dialog)) problems.push(`picked files: File → Open offers no file chooser (${JSON.stringify(dialog)})`);
+  else {
+    const chooser = page.waitForEvent('filechooser', { timeout: 10000 }).catch(() => null);
+    await page.click('#dz-choose');
+    const fc = await chooser;
+    if (!fc) problems.push('picked files: "Choose files" opened no file chooser');
+    else {
+      await fc.setFiles([blend]);
+      await pause(4000);
+      // Blender's file browser, on the picked files, with the .blend already chosen: Open.
+      await page.mouse.click(1207, 757);
+      let title = '';
+      for (let i = 0; i < 20 && !/^e2e-picked\.blend/.test(title); i++) {
+        await pause(1000);
+        title = await page.title();
+      }
+      if (!/^e2e-picked\.blend/.test(title)) problems.push(`picked files: the picked .blend did not open (title "${title}")`);
+      console.log(`picked files: saved=${saved.suggestedFilename()} opened="${title}"`);
+    }
+  }
+  await context.close();
+  return problems;
+}
+
 (async () => {
   const opts = parseArgs(process.argv.slice(2));
   const { createSiteServer } = await import(path.join(__dirname, 'serve.mjs'));
@@ -387,6 +466,7 @@ async function checkThreadFailure(browser, root) {
     problems = problems.concat(await checkPhone(browser, `http://localhost:${port}${BASE}`));
     problems = problems.concat(await checkStorageRefused(browser, `http://localhost:${port}${BASE}`));
     problems = problems.concat(await checkThreadFailure(browser, opts.root));
+    problems = problems.concat(await checkPickedFiles(browser, `http://localhost:${port}${BASE}`));
     if (opts.insecureHost) {
       problems = problems.concat(await checkInsecure(browser, `http://${opts.insecureHost}:${port}${BASE}`));
     }

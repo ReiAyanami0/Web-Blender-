@@ -133,6 +133,9 @@ s'installer, d'où le rechargement unique de la page.
   de workers Blender prépare d'avance. Mesuré dans Chromium, Blender affiché : 1 465 Mo
   avant, 1 309 Mo après ces libérations, 1 050 Mo avec les réglages des téléphones.
 - Les gestes sur écran tactile sont traduits en événements de souris (voir plus haut).
+- Sans sélecteur de dossier, le dialogue de File → Open ne proposait que de glisser-déposer
+  un dossier, impossible sur téléphone. Un remplacement exact dans le lanceur y fait ajouter
+  par `web-bootstrap.js` le bouton **Choose files** (voir « Limites connues »).
 
 ## Limites connues
 
@@ -140,8 +143,16 @@ s'installer, d'où le rechargement unique de la page.
   manquer ou planter.
 - Les modules Python qui utilisent `multiprocessing` ne marchent pas (pas de processus
   dans un navigateur).
-- **Fichier → Ouvrir** passe par le sélecteur de dossier du navigateur (Chrome/Edge).
-  Les préférences et fichiers enregistrés restent dans le stockage du navigateur.
+- **File → Open** passe, sur ordinateur avec Chrome ou Edge, par le sélecteur de dossier du
+  navigateur. Ailleurs (iPhone, iPad, Android, Firefox), le bouton **Choose files** ouvre le
+  sélecteur de fichiers de l'appareil (l'app Fichiers sur iPhone) : choisissez le `.blend`,
+  avec les images ou autres fichiers qu'il utilise. Ils apparaissent dans Blender, en lecture
+  seule et sans sous-dossiers, dans `/mnt/Picked files`, le `.blend` déjà choisi : il reste
+  à toucher **Open**. Des textures rangées dans un sous-dossier ne sont pas retrouvées :
+  emballez-les d'abord dans le `.blend` (File → External Data → Pack Resources).
+- Sans sélecteur de dossier, **Save** télécharge le `.blend` (sur iPhone, Safari le range
+  dans Téléchargements, dans l'app Fichiers). Les préférences restent dans le stockage du
+  navigateur.
 - Si un thread de Blender plante pendant le démarrage, la page affiche l'échec, ouvre le
   journal de démarrage et propose de recharger.
 - Sur téléphone et tablette, le clavier virtuel ne s'ouvre pas : pas de saisie de texte

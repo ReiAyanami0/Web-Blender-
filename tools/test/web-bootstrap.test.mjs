@@ -201,3 +201,38 @@ test('on a phone, Blender starts with fewer threads, prepared in advance', () =>
 test('on a computer, Blender starts as it always did', () => {
   assert.equal(launchOptions(false), null);
 });
+
+// --- Fichiers choisis sur l'appareil (pas de sélecteur de dossier) ------------------
+
+const { pickedFolder, blendToOpen, pickedMount } = load();
+/** A picked file as the page gets it (File): a name, a size and its bytes. */
+const picked = (name, text) => ({ name, size: text.length, arrayBuffer: async () => new TextEncoder().encode(text).buffer });
+
+test('picked files become a folder that Blender can list and read', async () => {
+  const folder = pickedFolder([picked('scene.blend', 'BLENDER'), picked('wood.png', 'PNG')]);
+  assert.deepEqual({ ...folder.stat('') }, { size: 0, isDir: true });
+  assert.deepEqual({ ...folder.stat('/scene.blend') }, { size: 7, isDir: false });
+  assert.equal(folder.stat('missing.blend'), null);
+  assert.deepEqual([...folder.readdir('')], ['scene.blend', 'wood.png']);
+  assert.deepEqual([...folder.readdir('/')], ['scene.blend', 'wood.png']);
+  assert.throws(() => folder.readdir('scene.blend'));
+  assert.equal(new TextDecoder().decode(await folder.readFile('wood.png')), 'PNG');
+  await assert.rejects(folder.readFile('missing.png'));
+});
+
+test('of two picked files with the same name, the last one counts', async () => {
+  const folder = pickedFolder([picked('a.blend', 'old'), picked('a.blend', 'newer')]);
+  assert.deepEqual([...folder.readdir('')], ['a.blend']);
+  assert.equal(new TextDecoder().decode(await folder.readFile('a.blend')), 'newer');
+});
+
+test('File → Open selects the first .blend picked, not a backup or an image', () => {
+  assert.equal(blendToOpen(['wood.png', 'old.blend1', 'Scene.BLEND', 'b.blend']), 'Scene.BLEND');
+  assert.equal(blendToOpen(['model.obj']), null);
+  assert.equal(blendToOpen([]), null);
+});
+
+test('each pick of files gets a folder of its own', () => {
+  assert.equal(pickedMount(1), '/mnt/Picked files');
+  assert.equal(pickedMount(2), '/mnt/Picked files 2');
+});

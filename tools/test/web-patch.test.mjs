@@ -155,6 +155,19 @@ test('the launcher drops the zstd decoder and its copy of blender.wasm once they
   assert.equal(launcher(dir), js, 'adapting twice changes nothing more');
 });
 
+test('the open-a-folder dialog also offers the device\'s file chooser', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const js = launcher(dir);
+  // web-bootstrap.js adds the button to the dialog (g), with its status line (B) and close (C).
+  assert.match(
+    js,
+    /g\.querySelector\("#dz-cancel"\)\.onclick=\(\)=>C\(null\),window\.WebBlender&&window\.WebBlender\.offerFiles\(g,B,C\),/,
+  );
+  adaptForWeb(dir);
+  assert.equal(launcher(dir), js, 'adapting twice changes nothing more');
+});
+
 test('a launcher other than the known build is rejected', () => {
   const dir = makeSite();
   writeFileSync(join(dir, 'assets/index-ik7j_WkV.js'), '/* another launcher */');

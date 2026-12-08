@@ -38,6 +38,11 @@
  *    mémoire. La page note l'étape en cours et, à la visite suivante, dit où l'essai
  *    précédent s'est arrêté.
  *
+ * 8. Fichiers de l'appareil. Sans sélecteur de dossier (iPhone, iPad, Android, Firefox),
+ *    « File → Open » ne proposait que de glisser-déposer un dossier. On y ajoute le choix
+ *    de fichiers de l'appareil (l'app Fichiers sur iPhone), que Blender lit comme un
+ *    dossier en lecture seule (voir pickedFolder).
+ *
  * Les fonctions pures (étapes, gestes, messages) sont publiées sur window.WebBlender, ce
  * qui permet de les tester sans navigateur.
  */
@@ -243,6 +248,52 @@
     return phone ? PHONE_LAUNCH : null;
   }
 
+  // --- 8a. Fichiers de l'appareil (logique pure) ------------------------------------
+  // Blender lit les dossiers montés par la page à travers un « fournisseur »
+  // (Module.geckoProviders) : stat, readdir, readFile. Celui-ci ne contient que les
+  // fichiers choisis, à plat, et ne les lit qu'au moment où Blender en a besoin.
+  var PICKED = '/mnt/Picked files';
+
+  function relative(path) {
+    return String(path).split('/').filter(Boolean).join('/');
+  }
+
+  /** A read-only folder of the picked files (File objects), as Blender's providers are. */
+  function pickedFolder(files) {
+    var byName = new Map();
+    for (var i = 0; i < files.length; i++) byName.set(files[i].name, files[i]);
+    return {
+      stat: function (path) {
+        var name = relative(path);
+        if (name === '') return { size: 0, isDir: true };
+        var file = byName.get(name);
+        return file ? { size: file.size, isDir: false } : null;
+      },
+      readdir: function (path) {
+        if (relative(path) !== '') throw new Error('picked files: no such directory ' + path);
+        return Array.from(byName.keys());
+      },
+      readFile: function (path) {
+        var file = byName.get(relative(path));
+        if (!file) return Promise.reject(new Error('picked files: no such file ' + path));
+        return file.arrayBuffer().then(function (bytes) {
+          return new Uint8Array(bytes);
+        });
+      },
+    };
+  }
+
+  /** The .blend among the picked file names that File → Open selects, or null. */
+  function blendToOpen(names) {
+    for (var i = 0; i < names.length; i++) if (/\.blend$/i.test(names[i])) return names[i];
+    return null;
+  }
+
+  /** Where the n-th pick of files (1, 2, …) appears in Blender. */
+  function pickedMount(n) {
+    return n === 1 ? PICKED : PICKED + ' ' + n;
+  }
+
   // --- 7a. Onglet fermé par le navigateur ------------------------------------------
   var DURING = {
     download: 'during the download',
@@ -263,6 +314,9 @@
     createTouchMouse: createTouchMouse,
     pace: pace,
     launchOptions: launchOptions,
+    pickedFolder: pickedFolder,
+    blendToOpen: blendToOpen,
+    pickedMount: pickedMount,
     closedDuring: closedDuring,
   };
   if (typeof document === 'undefined') return; // tests sous Node
@@ -708,6 +762,81 @@
       send(gestures.cancel());
     });
   }
+
+  // --- 8b. Fichiers de l'appareil : le dialogue de « File → Open » --------------------
+  // Le lanceur ouvre ce dialogue quand le navigateur n'a pas de sélecteur de dossier, et
+  // appelle offerFiles (voir tools/web-patch.mjs) avec le dialogue, sa ligne d'état et sa
+  // fermeture. Le bouton est un <label> qui contient le champ de fichiers : le toucher ouvre
+  // le sélecteur de l'appareil directement, ce que Safari n'accepte que d'un vrai geste.
+  var PROVIDER_IDS = 16; // 0 : ressources de Blender, 1 : dossier glissé-déposé
+  var picks = 0;
+
+  function mountPicked(files) {
+    var module = window.Module;
+    module.geckoProviders = module.geckoProviders || {};
+    for (var attempt = 0; attempt < 20; attempt++) {
+      picks += 1;
+      var id = PROVIDER_IDS + picks;
+      var folder = pickedMount(picks);
+      module.geckoProviders[id] = pickedFolder(files);
+      var rc = module.ccall('blender_web_mount_provider', 'number', ['number', 'string'], [id, folder]);
+      if (rc === 0) return folder;
+      delete module.geckoProviders[id];
+      if (rc !== -20) break; // -20 : un dossier de ce nom existe déjà, on prend le suivant
+    }
+    throw new Error('Blender could not open the files');
+  }
+
+  function offerFiles(box, status, close) {
+    var cancel = box && box.querySelector('#dz-cancel');
+    if (!cancel || !window.Module) return;
+    var title = box.children[0];
+    var text = box.children[1];
+    if (title) title.textContent = 'Open a file';
+    if (text) {
+      text.innerHTML = onPhone
+        ? 'Choose the .blend file to open, with the images or other files it uses.'
+        : 'Choose the .blend file to open, with the images or other files it uses.<br>' +
+          'Or <b>drag &amp; drop a folder here</b>.';
+    }
+
+    var choose = document.createElement('label');
+    choose.id = 'dz-choose';
+    choose.textContent = 'Choose files';
+    choose.style.cssText =
+      'display:inline-block;vertical-align:top;margin:16px 8px 0 0;padding:6px 16px;border-radius:5px;' +
+      'background:#e87d0d;color:#1d1d1d;font:600 13px/1.3 system-ui,sans-serif;cursor:pointer;' +
+      'position:relative;overflow:hidden';
+    cancel.style.verticalAlign = 'top';
+    cancel.style.font = '13px/1.3 system-ui,sans-serif';
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.id = 'dz-files';
+    // Invisible mais présent : un champ masqué (display: none) ne s'ouvre pas partout.
+    input.style.cssText = 'position:absolute;inset:0;opacity:0;width:1px;height:1px';
+    choose.appendChild(input);
+    box.insertBefore(choose, cancel);
+
+    input.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) return;
+      try {
+        var folder = mountPicked(files);
+        var blend = blendToOpen(
+          files.map(function (f) {
+            return f.name;
+          }),
+        );
+        close(null);
+        // Le navigateur de fichiers de Blender s'ouvre sur ces fichiers, le .blend déjà choisi.
+        window.Module.ccall('blender_web_file_open_at', null, ['string'], [folder + '/' + (blend || '')]);
+      } catch (e) {
+        status.textContent = 'Failed: ' + (e && e.message ? e.message : e);
+      }
+    });
+  }
+  root.WebBlender.offerFiles = offerFiles;
 
   // --- 0. Téléphones et tablettes -------------------------------------------------
   function isPhoneOrTablet() {

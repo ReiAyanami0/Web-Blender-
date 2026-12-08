@@ -54,6 +54,9 @@ function adaptIndex(dir) {
  *   session: drop the decoder once both files are decompressed;
  * - the decompressed blender.wasm (138 MB) stays referenced after Blender is compiled,
  *   although the browser copies the bytes it compiles: drop ours as soon as it is handed over.
+ * And one thing phones cannot do: without a folder picker (iPhone, iPad, Android), File →
+ * Open only offers to drag and drop a folder. Let web-bootstrap.js add the device's file
+ * chooser to that dialog (g), with its status line (B) and close (C).
  */
 const LAUNCHER_PATCHES = [
   ['const[gA,BA]=await Promise.all(', 'let[gA,BA]=await Promise.all('],
@@ -61,6 +64,10 @@ const LAUNCHER_PATCHES = [
   [
     'instantiateWasm:(I,g)=>(WebAssembly.instantiate(BA,I).then(B=>g(B.instance,B.module)),{})',
     'instantiateWasm:(I,g)=>{const B=BA;return BA=null,WebAssembly.instantiate(B,I).then(Q=>g(Q.instance,Q.module)),{}}',
+  ],
+  [
+    'g.querySelector("#dz-cancel").onclick=()=>C(null),',
+    'g.querySelector("#dz-cancel").onclick=()=>C(null),window.WebBlender&&window.WebBlender.offerFiles(g,B,C),',
   ],
 ];
 
