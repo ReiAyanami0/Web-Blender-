@@ -327,7 +327,31 @@
     return 'Last time, the page was closed ' + DURING[step] + ': the device probably ran out of memory.';
   }
 
+  // --- 0b. Téléphones : l'avertissement ------------------------------------------
+  // Dans l'application iPhone et iPad (ios/), le site est déjà dans l'application : rien à
+  // télécharger, et c'est l'application, pas un onglet, qui se ferme faute de mémoire.
+
+  /** The notice shown on a phone before Blender starts: in the iOS app when `inApp`. */
+  function phoneNotice(inApp) {
+    if (inApp) {
+      return {
+        text:
+          'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
+          'memory (on an older device, the app may close), and it is easier to use in landscape.',
+        status: 'Blender has not started yet.',
+      };
+    }
+    return {
+      text:
+        'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
+        'memory (on an older device, the tab may close), about 60 MB to download (Wi-Fi is ' +
+        'best), and it is easier to use in landscape.',
+      status: 'Mobile device: nothing has been downloaded yet.',
+    };
+  }
+
   root.WebBlender = {
+    phoneNotice: phoneNotice,
     stepFor: stepFor,
     isFatalLog: isFatalLog,
     createTouchMouse: createTouchMouse,
@@ -874,16 +898,13 @@
       var status = byId('splash-status');
       var help = byId('touch-help');
       if (!card || !warning || !text || !btn) return proceed();
-      text.textContent =
-        (lastClosed ? lastClosed + ' Close your other tabs and apps, then try again. ' : '') +
-        'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
-        'memory (on an older device, the tab may close), about 60 MB to download (Wi-Fi is ' +
-        'best), and it is easier to use in landscape.';
+      var notice = phoneNotice(root.webBlenderApp === 'ios');
+      text.textContent = (lastClosed ? lastClosed + ' Close your other tabs and apps, then try again. ' : '') + notice.text;
       warning.hidden = false;
       if (help) help.hidden = false;
       // Rien ne se charge : la carte ne montre ni étapes ni progression (voir launcher.css).
       card.setAttribute('data-notice', 'phone');
-      setText(status, 'Mobile device: nothing has been downloaded yet.');
+      setText(status, notice.status);
       btn.textContent = 'Launch Blender';
       btn.disabled = false;
       btn.onclick = function () {

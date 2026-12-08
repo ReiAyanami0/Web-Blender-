@@ -1,0 +1,76 @@
+# Builds the iPhone and iPad app on GitHub's Mac machines: an unsigned WebBlender.ipa,
+# posted on the "ios-app" release. iOS only installs a signed app: it is signed while
+# installing it (see ios/release-notes.md). Before posting, the app is started in an
+# iPhone simulator (ios/simulator-check.sh).
+name: Build the iOS app
+
+on:
+  push:
+    branches: [main]
+    paths: [ios/**, site/**, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Test the local server
+        run: swift test --package-path ios/LocalServer
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build WebBlender.ipa (unsigned)
+        run: |
+          xcodebuild -project ios/WebBlender.xcodeproj -scheme WebBlender -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p dist/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/WebBlender.app dist/Payload/
+          (cd dist && zip -qry WebBlender.ipa Payload)
+          ls -l dist/WebBlender.ipa
+
+      - name: Start the app in the simulator
+        run: |
+          xcodebuild -project ios/WebBlender.xcodeproj -scheme WebBlender -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/simulator \
+            CODE_SIGNING_ALLOWED=NO build
+          ios/simulator-check.sh build/simulator/Build/Products/Debug-iphonesimulator/WebBlender.app build/check
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WebBlender-ios
+          path: |
+            dist/WebBlender.ipa
+            build/check/
+          if-no-files-found: ignore
+
+      - name: Post WebBlender.ipa on the ios-app release
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-app --yes --cleanup-tag || true
+          gh release create ios-app dist/WebBlender.ipa --target "$GITHUB_SHA" \
+            --title "Web Blender for iPhone and iPad" --notes-file ios/release-notes.md

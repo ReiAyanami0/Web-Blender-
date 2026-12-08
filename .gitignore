@@ -1,3 +1,8 @@
 node_modules/
 *.swbn
 .superpowers/
+build/
+dist/
+ios/WebBlender.xcodeproj/
+ios/LocalServer/.build/
+ios/LocalServer/.swiftpm/
