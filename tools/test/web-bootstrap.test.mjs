@@ -14,7 +14,7 @@ function load() {
   return context.WebBlender;
 }
 
-const { translate, stepFor } = load();
+const { translate, stepFor, isFatalLog } = load();
 
 test('download progress is shown in French, sizes included', () => {
   assert.equal(
@@ -86,4 +86,17 @@ test('the launch step follows the launcher phase, in English or French', () => {
   assert.equal(stepFor('Decompressing'), 'decompress');
   assert.equal(stepFor('Ready'), 'start');
   assert.equal(stepFor('Préparation'), null);
+});
+
+test('a thread of Blender that fails while starting is a fatal log line', () => {
+  assert.equal(
+    isFatalLog(
+      '[log] [err] Pthread 0x050be6a8 sent an error! https://reiayanami0.github.io/Web-Blender-/blender.js:457: ' +
+        'UnknownError: The operation failed for an unknown transient reason (e.g. out of memory).',
+    ),
+    true,
+  );
+  assert.equal(isFatalLog('[log] [err] worker sent an error! blender.js:12: boom'), true);
+  assert.equal(isFatalLog('[log] loading Blender…'), false);
+  assert.equal(isFatalLog('[log] [err] unexpected error: NotFoundError'), false);
 });

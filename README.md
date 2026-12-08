@@ -21,6 +21,10 @@ fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Page
   que ce qu'un iPhone ou un iPad accorde à un onglet, qui se ferme alors en plein
   chargement. Sur ces appareils, la page l'explique avant de télécharger quoi que ce soit
   et propose un bouton « Essayer quand même ».
+- **Pas de navigation privée sur iPhone ou iPad** : ces onglets refusent à la page
+  l'espace de fichiers (OPFS) où Blender range ses fichiers. La page le vérifie avant de
+  télécharger et l'indique ; sans cette vérification, Blender restait bloqué sur
+  « Démarrage… ».
 - **Environ 60 Mo** à télécharger au premier lancement. Le navigateur les garde ensuite
   en cache.
 - Au tout premier chargement, **la page se recharge une fois toute seule** : c'est normal
@@ -120,6 +124,8 @@ s'installer, d'où le rechargement unique de la page.
   dans un navigateur).
 - **Fichier → Ouvrir** passe par le sélecteur de dossier du navigateur (Chrome/Edge).
   Les préférences et fichiers enregistrés restent dans le stockage du navigateur.
+- Si un thread de Blender plante pendant le démarrage, la page affiche l'échec, ouvre le
+  journal de démarrage et propose de recharger.
 
 ## Tests
 

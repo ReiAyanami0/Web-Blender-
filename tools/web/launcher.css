@@ -224,6 +224,18 @@ body {
   color: var(--bg);
 }
 
+.steps li[data-state="error"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.steps li[data-state="error"]::before {
+  content: "!";
+  border-color: var(--bad);
+  background: var(--bad);
+  color: var(--bg);
+}
+
 .steps li[data-state="done"]::before {
   content: "✓";
   border-color: var(--widget);

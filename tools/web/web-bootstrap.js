@@ -18,7 +18,13 @@
  *
  * 4. Interface. Le lanceur écrit ses messages en anglais : on les traduit en français
  *    au fil de l'eau, et on tient à jour les étapes (téléchargement, décompression,
- *    démarrage) et les vérifications (WebGPU, multithread, ordinateur).
+ *    démarrage) et les vérifications (WebGPU, multithread, stockage, ordinateur).
+ *    Si un thread de Blender plante pendant le démarrage, Blender attendrait sa réponse
+ *    indéfiniment : on affiche l'échec et on propose de recharger la page.
+ *
+ * 5. Stockage. Blender range ses fichiers dans l'espace privé de la page (OPFS) et ne
+ *    survit pas à un refus : le thread qui l'ouvre plante. Les onglets privés sur iPhone
+ *    et iPad le refusent. On le demande donc avant de télécharger quoi que ce soit.
  *
  * 0. Téléphones et tablettes. Blender occupe environ 1,3 Go de mémoire : sur iPhone et
  *    iPad (tous les navigateurs y utilisent le moteur de Safari) l'onglet est fermé
@@ -132,7 +138,12 @@
     return null;
   }
 
-  root.WebBlender = { translate: translate, stepFor: stepFor };
+  /** True for a console line saying that a thread of Blender died (Emscripten's wording). */
+  function isFatalLog(line) {
+    return /\bsent an error!/.test(line);
+  }
+
+  root.WebBlender = { translate: translate, stepFor: stepFor, isFatalLog: isFatalLog };
   if (typeof document === 'undefined') return; // tests sous Node
 
   var script = document.currentScript;
@@ -141,6 +152,10 @@
   var PHONE_OK_KEY = 'web-blender:phone-ok';
   var STARTING = 'Démarrage de Blender, cela peut prendre une minute…';
   var NO_THREADS = ['check-threads', 'Multithread indisponible'];
+  var NO_STORAGE = ['check-storage', 'Stockage refusé'];
+  var CRASHED =
+    'Blender s’est arrêté pendant le démarrage. Le journal ci-dessous indique pourquoi ; ' +
+    'rechargez la page pour réessayer.';
 
   function byId(id) {
     return document.getElementById(id);
@@ -210,7 +225,7 @@
     var launching = !!card && card.getAttribute('data-phase') === 'console';
     var step = launching ? 'start' : stepFor(phase ? phase.textContent : '');
     if (phase) setText(phase, translate('phase', phase.textContent));
-    if (step) {
+    if (step && !crashed) {
       var at = STEPS.indexOf(step);
       var items = document.querySelectorAll('.steps li[data-step]');
       for (var i = 0; i < items.length; i++) {
@@ -220,7 +235,7 @@
     }
 
     // Une fois le bouton cliqué, le lanceur ne dit plus rien jusqu'à l'affichage de Blender.
-    if (launching && status && status.textContent === MESSAGES['Ready to launch']) {
+    if (launching && !crashed && status && status.textContent === MESSAGES['Ready to launch']) {
       setText(status, STARTING);
     }
     // Échec du lanceur lui-même : le journal dit pourquoi, on l'ouvre.
@@ -231,10 +246,47 @@
     }
   }
 
+  // Un thread de Blender a planté : rien ne viendra plus, on le dit et on propose de recharger.
+  function showCrash() {
+    var splash = byId('splash');
+    if (!splash || splash.classList.contains('done')) return; // Blender tourne déjà
+    setText(byId('splash-status'), 'Échec du démarrage : ' + CRASHED);
+    setAttr(document.querySelector('.steps li[data-step="start"]'), 'data-state', 'error');
+    var log = byId('startup-log');
+    if (log) log.open = true;
+    var btn = byId('start-btn');
+    if (btn) {
+      setText(btn, 'Recharger la page');
+      btn.disabled = false;
+      btn.onclick = function () {
+        location.reload();
+      };
+    }
+  }
+
+  var crashed = false;
+
+  // Every change written here is a mutation too: write only what changes, and show the
+  // crash once, or the observer would keep calling itself and freeze the page.
+  function onInterfaceChange(records) {
+    var crashedBefore = crashed;
+    for (var i = 0; i < records.length && !crashed; i++) {
+      var added = records[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        if (added[j].nodeType === 1 && isFatalLog(added[j].textContent)) {
+          crashed = true;
+          break;
+        }
+      }
+    }
+    syncInterface();
+    if (crashed && !crashedBefore) showCrash();
+  }
+
   function watchInterface() {
     var splash = byId('splash');
     if (!splash) return;
-    new MutationObserver(syncInterface).observe(splash, {
+    new MutationObserver(onInterfaceChange).observe(splash, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -267,6 +319,35 @@
       .catch(function () {
         setCheck('check-webgpu', 'bad', 'WebGPU absent');
       });
+  }
+
+  // --- 5. Stockage ---------------------------------------------------------------
+  var storageProbe = null;
+
+  /** Resolves to null when the page may use its file storage, else to the reason why not. */
+  function probeStorage() {
+    if (!storageProbe) {
+      if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') {
+        storageProbe = Promise.resolve(
+          'ce navigateur ne permet pas à la page d’enregistrer des fichiers, ce dont Blender a ' +
+            'besoin. Utilisez un Chrome ou un Edge récent.',
+        );
+      } else {
+        // L'appel même que fait Blender au démarrage (voir 5 en tête de fichier).
+        storageProbe = navigator.storage.getDirectory().then(
+          function () {
+            return null;
+          },
+          function () {
+            return (
+              'ce navigateur refuse à la page l’espace de fichiers dont Blender a besoin. C’est le ' +
+              'cas de la navigation privée sur iPhone et iPad : ouvrez la page dans un onglet normal.'
+            );
+          },
+        );
+      }
+    }
+    return storageProbe;
   }
 
   // --- 3. Lancement automatique ------------------------------------------------
@@ -320,12 +401,18 @@
     }
     whenDomReady(function () {
       setCheck('check-threads', 'ok', 'Multithread');
-      var mod = document.createElement('script');
-      mod.type = 'module';
-      mod.crossOrigin = 'anonymous';
-      mod.src = APP_ENTRY;
-      document.head.appendChild(mod);
-      autoLaunch();
+      probeStorage().then(function (problem) {
+        if (problem) {
+          fail(problem, NO_STORAGE);
+          return;
+        }
+        var mod = document.createElement('script');
+        mod.type = 'module';
+        mod.crossOrigin = 'anonymous';
+        mod.src = APP_ENTRY;
+        document.head.appendChild(mod);
+        autoLaunch();
+      });
     });
   }
 
@@ -418,6 +505,10 @@
   whenDomReady(function () {
     watchInterface();
     probeGpu();
+    probeStorage().then(function (problem) {
+      if (problem) setCheck(NO_STORAGE[0], 'bad', NO_STORAGE[1]);
+      else setCheck('check-storage', 'ok', 'Stockage');
+    });
     if (onPhone) setCheck('check-device', 'warn', 'Téléphone ou tablette');
     else setCheck('check-device', 'ok', 'Ordinateur');
   });

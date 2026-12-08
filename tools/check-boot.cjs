@@ -14,12 +14,17 @@
 // erreur lisible au lieu de rester bloquée.
 //
 // Vérifie aussi qu'un téléphone reçoit un avertissement avant tout téléchargement, avec
-// un bouton « Essayer quand même » qui lance bien Blender.
+// un bouton « Essayer quand même » qui lance bien Blender ; qu'un navigateur qui refuse
+// le stockage de fichiers (onglet privé sur iPhone) est arrêté avant le téléchargement ;
+// et qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
+// sans fin.
 //
 // Code de sortie 0 si tout est bon, 1 sinon.
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 
 let chromium;
 let devices;
@@ -106,7 +111,7 @@ async function checkBoot(browser, url, screenshot) {
   if (state.drawn && state.steps !== 'download:done decompress:done start:active') {
     problems.push(`launch steps not followed: ${state.steps}`);
   }
-  if (!/check-webgpu:(ok|warn) check-threads:ok check-device:ok/.test(state.checks || '')) {
+  if (!/check-webgpu:(ok|warn) check-threads:ok check-storage:ok check-device:ok/.test(state.checks || '')) {
     problems.push(`browser checks wrong: ${state.checks}`);
   }
   if (state.otherRepo) problems.push('the page mentions another repository');
@@ -173,6 +178,100 @@ async function checkInsecure(browser, url) {
   return problems;
 }
 
+// What iPhone and iPad private tabs answer when a page asks for its file storage (OPFS).
+const REFUSE_STORAGE = `navigator.storage.getDirectory = () => Promise.reject(new DOMException(
+  'The operation failed for an unknown transient reason (e.g. out of memory).', 'UnknownError'));`;
+
+/**
+ * Scenario 4: the browser refuses the page its file storage (iPhone private tab). The page
+ * must say so before downloading anything, instead of hanging once Blender starts.
+ */
+async function checkStorageRefused(browser, url) {
+  const context = await browser.newContext();
+  await context.addInitScript(REFUSE_STORAGE);
+  const page = await context.newPage();
+  const heavy = [];
+  page.on('request', (r) => { if (/\.(wasm|tar)\.zst$/.test(r.url())) heavy.push(r.url()); });
+  await page.goto(url, { waitUntil: 'load' });
+  await new Promise((r) => setTimeout(r, 6000));
+  const shown = await page.evaluate(() => ({
+    status: document.getElementById('splash-status').textContent,
+    storage: (document.getElementById('check-storage') || { dataset: {} }).dataset.state,
+  }));
+  await context.close();
+  console.log(`storage refused: "${shown.status}"`);
+  const problems = [];
+  if (!/^Échec du démarrage : .*navigation privée/.test(shown.status)) {
+    problems.push(`storage refused: no clear error (status: "${shown.status}")`);
+  }
+  if (shown.storage !== 'bad') problems.push(`storage refused: the storage check is "${shown.storage}"`);
+  if (heavy.length) problems.push('storage refused: Blender was downloaded anyway');
+  return problems;
+}
+
+/**
+ * Scenario 5: a thread of Blender fails while it starts (here: storage refused to the
+ * workers only, as the main page cannot see it). The page must show the failure and
+ * offer a reload, not "Démarrage…" forever.
+ */
+async function checkThreadFailure(browser, root) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-broken-'));
+  for (const name of fs.readdirSync(root)) {
+    if (name !== 'blender.js') fs.symlinkSync(path.resolve(root, name), path.join(dir, name));
+  }
+  fs.writeFileSync(
+    path.join(dir, 'blender.js'),
+    `if (typeof WorkerGlobalScope !== 'undefined') { ${REFUSE_STORAGE} }\n` +
+      fs.readFileSync(path.join(root, 'blender.js'), 'utf8'),
+  );
+  const { createSiteServer } = await import(path.join(__dirname, 'serve.mjs'));
+  const server = createSiteServer({ root: dir, isolation: true });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${server.address().port}/`, { waitUntil: 'load' });
+  const started = Date.now();
+  let shown = {};
+  let frozen = false;
+  while (Date.now() - started < 120000) {
+    // A page stuck in a loop never answers: give up after 10 s instead of hanging here.
+    const answer = page.evaluate(() => {
+      const ack = document.getElementById('gpu-ack');
+      if (!document.getElementById('gpu-ack-row').hidden && !ack.checked) {
+        ack.checked = true;
+        ack.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return {
+        status: document.getElementById('splash-status').textContent,
+        button: document.getElementById('start-btn').textContent,
+        logOpen: document.getElementById('startup-log').open,
+        start: document.querySelector('.steps li[data-step="start"]').dataset.state,
+      };
+    });
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 10000));
+    const result = await Promise.race([answer, timeout]);
+    if (!result) {
+      frozen = true;
+      break;
+    }
+    shown = result;
+    if (/^Échec du démarrage/.test(shown.status)) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  await context.close();
+  server.closeAllConnections();
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`thread failure: "${shown.status}" button="${shown.button}" frozen=${frozen}`);
+  const problems = [];
+  if (frozen) problems.push('thread failure: the page froze (it no longer answers)');
+  if (!/^Échec du démarrage/.test(shown.status)) problems.push(`thread failure: stuck on "${shown.status}"`);
+  if (shown.button !== 'Recharger la page') problems.push(`thread failure: button "${shown.button}"`);
+  if (!shown.logOpen) problems.push('thread failure: the startup log stays closed');
+  if (shown.start !== 'error') problems.push(`thread failure: start step is "${shown.start}"`);
+  return problems;
+}
+
 (async () => {
   const opts = parseArgs(process.argv.slice(2));
   const { createSiteServer } = await import(path.join(__dirname, 'serve.mjs'));
@@ -184,6 +283,8 @@ async function checkInsecure(browser, url) {
   try {
     problems = await checkBoot(browser, `http://localhost:${port}${BASE}`, opts.screenshot);
     problems = problems.concat(await checkPhone(browser, `http://localhost:${port}${BASE}`));
+    problems = problems.concat(await checkStorageRefused(browser, `http://localhost:${port}${BASE}`));
+    problems = problems.concat(await checkThreadFailure(browser, opts.root));
     if (opts.insecureHost) {
       problems = problems.concat(await checkInsecure(browser, `http://${opts.insecureHost}:${port}${BASE}`));
     }
