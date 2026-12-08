@@ -4,9 +4,10 @@
   "private": true,
   "description": "Blender (WebAssembly + WebGPU) sur une page web, à partir de la release chromeOS-build de HeyPuter/blender-wasm",
   "type": "module",
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-2.0-or-later",
   "engines": { "node": ">=18" },
   "scripts": {
+    "start": "node tools/serve.mjs site 8080",
     "test": "node --test tools/test/*.test.mjs",
     "extract": "node tools/extract-swbn.mjs"
   }

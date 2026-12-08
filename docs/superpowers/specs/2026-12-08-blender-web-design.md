@@ -59,7 +59,7 @@ statique complet déjà compilé :
 - Lien du manifeste rendu relatif (sinon cassé sous `/<dépôt>/`).
 - `tools/serve.mjs` : serveur local avec les en-têtes d'isolation.
 - `.github/workflows/pages.yml` : déploiement de `site/` sur GitHub Pages.
-- README en français, licence GPL-3.0 (celle du portage).
+- README en français, licence GPL-2.0 ou ultérieure (fichier LICENSE repris du portage, comme Blender).
 
 ## Laissé à l'implémentation
 
