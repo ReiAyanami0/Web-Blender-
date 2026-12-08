@@ -20,7 +20,10 @@ async function withServer(opts, fn) {
   const server = createSiteServer(opts);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  try { await fn(url); } finally { await new Promise((r) => server.close(r)); }
+  try { await fn(url); } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
 }
 
 test('serves the site with the cross-origin isolation headers Blender needs', async () => {
