@@ -1,0 +1,484 @@
+/* Web Blender: launch screen.
+ *
+ * The palette is Blender's own default theme: window greys, the orange of the
+ * logo and active items, the red X and green Y axes of the 3D viewport floor,
+ * and the blue of a selection for keyboard focus. */
+
+:root {
+  --bg: #1d1d1d;
+  --panel: #282828;
+  --widget: #3d3d3d;
+  --line: #474747;
+  --text: #e6e6e6;
+  --muted: #a6a6a6;
+  --accent: #e87d0d;
+  --accent-hi: #ff9a2e;
+  --axis-x: #ff3352;
+  --axis-y: #8bdc00;
+  --select: #4772b3;
+  --ok: #8bdc00;
+  --bad: #ff5f5f;
+  --grid: #353535;
+  --ui: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+/* Blender draws here once it runs; the launch screen covers it until then. */
+#canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  background: #181818;
+  outline: none;
+  z-index: 0;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  background: radial-gradient(120% 70% at 50% 0%, #262626 0%, var(--bg) 60%);
+}
+
+#splash.done {
+  display: none;
+}
+
+/* The one bold element: the floor of Blender's 3D viewport, its grid and its red X
+   and green Y axes, seen in perspective behind the page. The plane is tilted about its
+   bottom edge; with this perspective and angle its horizon sits about 440px above the
+   bottom of the window (perspective × cot(angle) − 80px). The green axis starts right
+   of the page column so that it never crosses the text below the launch panel. */
+.floor {
+  position: fixed;
+  left: -100vw;
+  right: -100vw;
+  bottom: -80px;
+  height: 3000px;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(59.5% - 2px), var(--axis-y) calc(59.5% - 2px), var(--axis-y) calc(59.5% + 2px), transparent calc(59.5% + 2px)),
+    linear-gradient(to top, transparent 1040px, var(--axis-x) 1040px, var(--axis-x) 1044px, transparent 1044px),
+    repeating-linear-gradient(to right, var(--grid) 0 2px, transparent 2px 80px),
+    repeating-linear-gradient(to top, var(--grid) 0 2px, transparent 2px 80px);
+  background-position: 50% 0;
+  transform: perspective(900px) rotateX(60deg);
+  transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 0, #000 500px, transparent 2300px);
+  mask-image: linear-gradient(to top, #000 0, #000 500px, transparent 2300px);
+  opacity: 0.8;
+  animation: floor-in 1.2s ease-out both;
+}
+
+@keyframes floor-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(68deg);
+  }
+}
+
+.top-nav {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 20px;
+}
+
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(40, 40, 40, 0.8);
+  color: var(--text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.source-link:hover {
+  border-color: var(--muted);
+}
+
+.stage {
+  position: relative;
+  z-index: 1;
+  padding: 6vh 20px 64px;
+}
+
+.stage-inner {
+  max-width: 34rem;
+  margin: 0 auto;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logo {
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2.4rem, 7vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+.lede {
+  margin: 20px 0 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.purpose {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+/* Launch panel, drawn like a Blender side panel. */
+.launch-panel {
+  margin-top: 32px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.steps {
+  counter-reset: step;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.steps li {
+  counter-increment: step;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.steps li[data-state="active"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.steps li[data-state="active"]::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.steps li[data-state="done"]::before {
+  content: "✓";
+  border-color: var(--widget);
+  background: var(--widget);
+  color: var(--text);
+}
+
+.progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--widget);
+}
+
+.progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.12s ease;
+}
+
+.progress-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.status {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.percent {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: rgba(232, 125, 13, 0.1);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Phone notice: nothing is loading, so no steps and no progress bar. */
+#stage-card[data-notice="phone"] .steps,
+#stage-card[data-notice="phone"] .progress-track,
+#stage-card[data-notice="phone"] .percent {
+  display: none;
+}
+
+#stage-card[data-notice="phone"] .progress-meta {
+  margin-top: 0;
+}
+
+.notice[hidden],
+.ack[hidden] {
+  display: none;
+}
+
+.notice p {
+  margin: 0;
+}
+
+.notice code {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.ack input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.start-btn {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font: 600 16px/1.2 var(--ui);
+  cursor: pointer;
+}
+
+.start-btn:hover:not(:disabled) {
+  background: var(--accent-hi);
+}
+
+.start-btn:disabled {
+  background: var(--widget);
+  color: var(--muted);
+  cursor: default;
+}
+
+.weight {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* What this browser offers, checked before anything heavy is downloaded. */
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checks li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+
+.checks li[data-state="ok"]::before {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.checks li[data-state="warn"]::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.checks li[data-state="bad"]::before {
+  border-color: var(--bad);
+  background: var(--bad);
+}
+
+.checks li[data-state="warn"],
+.checks li[data-state="bad"] {
+  color: var(--text);
+}
+
+.log {
+  margin-top: 18px;
+  font-size: 14px;
+}
+
+.log summary {
+  width: max-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.log summary:hover {
+  color: var(--text);
+}
+
+.log-box {
+  max-height: 16rem;
+  margin-top: 10px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #181818;
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.console-line {
+  white-space: pre-wrap;
+}
+
+.log-box:empty::before {
+  content: "Rien pour l’instant.";
+  color: var(--muted);
+}
+
+.console-prefix {
+  color: var(--muted);
+}
+
+.console-line.warn {
+  color: var(--accent-hi);
+}
+
+.console-line.error {
+  color: var(--bad);
+}
+
+:focus-visible {
+  outline: 2px solid var(--select);
+  outline-offset: 2px;
+}
+
+#canvas:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 520px) {
+  .stage {
+    padding-top: 2vh;
+  }
+
+  .logo {
+    width: 48px;
+    height: 48px;
+  }
+
+  .lede {
+    font-size: 1.125rem;
+  }
+
+  .launch-panel {
+    padding: 16px;
+  }
+
+  .steps {
+    gap: 8px 14px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor {
+    animation: none;
+  }
+
+  .progress-fill {
+    transition: none;
+  }
+}
