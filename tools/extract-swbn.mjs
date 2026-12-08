@@ -2,12 +2,16 @@
 // Extracts a Signed Web Bundle (.swbn, the Isolated Web App package format used by
 // the HeyPuter/blender-wasm "chromeOS-build" release) into a plain static site.
 //
-//   node tools/extract-swbn.mjs <bundle.swbn> [outDir=site]
+//   node tools/extract-swbn.mjs <bundle.swbn> [outDir=site] [--raw]
+//
+// Unless --raw is given, the extracted site is then adapted for the open web
+// (see web-patch.mjs).
 //
 // No dependencies: the bundle is CBOR, decoded here with the few types it uses.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { adaptForWeb } from './web-patch.mjs';
 
 const WBN_MAGIC = Buffer.from('🌐📦');
 
@@ -122,11 +126,17 @@ export function extractBundle(bundlePath, outDir) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [bundle, outDir = 'site'] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const raw = args.includes('--raw');
+  const [bundle, outDir = 'site'] = args.filter((a) => a !== '--raw');
   if (!bundle) {
-    console.error('usage: node tools/extract-swbn.mjs <bundle.swbn> [outDir=site]');
+    console.error('usage: node tools/extract-swbn.mjs <bundle.swbn> [outDir=site] [--raw]');
     process.exit(2);
   }
   const n = extractBundle(bundle, outDir);
   console.log(`extracted ${n} files into ${join(outDir)}`);
+  if (!raw) {
+    adaptForWeb(outDir);
+    console.log('adapted for the web (web-bootstrap.js, coi-sw.js, app.webmanifest)');
+  }
 }

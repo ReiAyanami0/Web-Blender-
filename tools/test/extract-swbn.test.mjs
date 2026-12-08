@@ -41,3 +41,23 @@ test('extractBundle refuses paths that escape outDir', () => {
 });
 
 import { writeFileSync as require_write } from 'node:fs';
+
+import { execFileSync } from 'node:child_process';
+import { dirname as _dirname } from 'node:path';
+import { fileURLToPath as _f2p } from 'node:url';
+
+test('the command line extracts the bundle and adapts it for the web in one go', () => {
+  const here = _dirname(_f2p(import.meta.url));
+  const fix = (name) => readFileSync(join(here, 'fixtures', name));
+  const dir = mkdtempSync(join(tmpdir(), 'swbn-'));
+  const src = join(dir, 'b.swbn');
+  require_write(src, buildBundle({
+    '/index.html': fix('index.html'),
+    '/.well-known/manifest.webmanifest': fix('manifest.webmanifest'),
+    '/iwa-bootstrap.js': '/* iwa */',
+  }));
+  const out = join(dir, 'site');
+  execFileSync(process.execPath, [join(here, '..', 'extract-swbn.mjs'), src, out]);
+  assert.match(readFileSync(join(out, 'index.html'), 'utf8'), /web-bootstrap\.js/);
+  assert.ok(existsSync(join(out, 'coi-sw.js')));
+});

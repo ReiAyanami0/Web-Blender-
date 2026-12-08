@@ -1,0 +1,42 @@
+{
+  "id": "/",
+  "name": "Blender",
+  "short_name": "Blender",
+  "description": "Blender compiled to WebAssembly with a WebGPU backend. The real Blender interface, running entirely on-device inside an Isolated Web App.",
+  "version": "1.0.5",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#181818",
+  "theme_color": "#181818",
+  "permissions_policy": {
+    "cross-origin-isolated": ["self"],
+    "fullscreen": ["self"]
+  },
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
