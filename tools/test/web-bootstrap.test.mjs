@@ -14,78 +14,29 @@ function load() {
   return context.WebBlender;
 }
 
-const { translate, stepFor, isFatalLog } = load();
+const { stepFor, isFatalLog } = load();
 
-test('download progress is shown in French, sizes included', () => {
-  assert.equal(
-    translate('status', 'Downloading Blender · 12.5 MB / 56 MB'),
-    'Téléchargement de Blender : 12,5 Mo sur 56 Mo',
-  );
-  assert.equal(translate('status', 'Downloading Blender · 980 KB / 1.2 GB'), 'Téléchargement de Blender : 980 Ko sur 1,2 Go');
-  assert.equal(translate('status', 'Downloading Blender'), 'Téléchargement de Blender');
-});
-
-test('the other launcher messages are shown in French', () => {
-  assert.equal(translate('status', 'Decompressing assets'), 'Décompression des ressources');
-  assert.equal(translate('status', 'Decompressing Blender'), 'Décompression de Blender');
-  assert.equal(translate('status', 'Ready to launch'), 'Prêt à démarrer');
-  assert.equal(translate('status', 'Failed to start: boom'), 'Échec du démarrage : boom');
-  assert.equal(translate('phase', 'Downloading'), 'Téléchargement');
-  assert.equal(translate('phase', 'Decompressing'), 'Décompression');
-  assert.equal(translate('phase', 'Ready'), 'Prêt');
-  assert.equal(translate('button', 'Starting…'), 'Démarrage…');
-  assert.equal(translate('button', 'Launch Blender'), 'Lancer Blender');
-});
-
-test('the software-rendering warning is translated and keeps the adapter and flags', () => {
-  const fr = translate(
-    'gpu',
-    'WebGPU is running on a <b>software renderer</b> (<code>google | swiftshader</code>) — Blender will be ' +
-      '<b>extremely slow</b>. For real performance, enable hardware GPU acceleration (Chrome: ' +
-      '<code>--enable-unsafe-webgpu --enable-features=Vulkan --ignore-gpu-blocklist</code>).',
-  );
-  assert.match(fr, /rendu logiciel/);
-  assert.match(fr, /extrêmement lent/);
-  assert.match(fr, /<code>google \| swiftshader<\/code>/);
-  assert.match(fr, /<code>--enable-unsafe-webgpu --enable-features=Vulkan --ignore-gpu-blocklist<\/code>/);
-});
-
-test('the blocking WebGPU errors are translated', () => {
-  assert.match(
-    translate(
-      'gpu',
-      'This browser has no <b>WebGPU</b> support, so Blender cannot start. Use a recent Chromium-based browser ' +
-        '(Chrome/Edge 113+) with hardware acceleration enabled.',
-    ),
-    /ne prend pas en charge <b>WebGPU<\/b>/,
-  );
-  assert.match(
-    translate(
-      'gpu',
-      'No <b>WebGPU adapter</b> is available, so Blender cannot start. Enable hardware acceleration / GPU ' +
-        'access in your browser and reload.',
-    ),
-    /adaptateur WebGPU/,
-  );
-  assert.equal(
-    translate('gpu', 'WebGPU probe failed (oops). Blender cannot start.'),
-    'Le test de WebGPU a échoué (oops). Blender ne peut pas démarrer.',
-  );
-});
-
-test('an unknown or already French text is left as it is', () => {
-  assert.equal(translate('status', 'Something new · 1 MB / 2 MB'), 'Something new · 1 MB / 2 MB');
-  assert.equal(translate('status', 'Prêt à démarrer'), 'Prêt à démarrer');
-  assert.equal(translate('gpu', 'Unknown <b>warning</b>'), 'Unknown <b>warning</b>');
-  assert.equal(translate('phase', ''), '');
-});
-
-test('the launch step follows the launcher phase, in English or French', () => {
+test('the launch step follows the launcher phase', () => {
   assert.equal(stepFor('Downloading'), 'download');
-  assert.equal(stepFor('Téléchargement'), 'download');
   assert.equal(stepFor('Decompressing'), 'decompress');
   assert.equal(stepFor('Ready'), 'start');
-  assert.equal(stepFor('Préparation'), null);
+  assert.equal(stepFor('Preparing'), null);
+  assert.equal(stepFor('Error'), null);
+});
+
+test('the launcher messages are shown as the launcher writes them, in English', () => {
+  assert.equal(load().translate, undefined);
+});
+
+test('nothing the script writes on the page is in French', () => {
+  // Comments stay in French; only the code is checked.
+  const code = readFileSync(SCRIPT, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\s)\/\/ .*$/gm, '');
+  assert.doesNotMatch(code, /[àâçéèêëîïôûùœÀÂÇÉÈÊ’«»]/);
+  for (const word of ['Lancer', 'Recharger', 'Stockage', 'Ordinateur', 'Téléphone', 'Échec', 'Préparation']) {
+    assert.ok(!code.includes(word), word);
+  }
 });
 
 test('a thread of Blender that fails while starting is a fatal log line', () => {
@@ -211,11 +162,11 @@ const { closedDuring } = load();
 test('a tab closed during a launch step is explained at the next visit', () => {
   assert.equal(
     closedDuring('decompress'),
-    'Au dernier essai, la page s’est fermée pendant la décompression : l’appareil a sans doute manqué de mémoire.',
+    'Last time, the page was closed during decompression: the device probably ran out of memory.',
   );
-  assert.match(closedDuring('download'), /pendant le téléchargement/);
-  assert.match(closedDuring('start'), /pendant le démarrage de Blender/);
-  assert.match(closedDuring('running'), /pendant que Blender tournait/);
+  assert.match(closedDuring('download'), /closed during the download:/);
+  assert.match(closedDuring('start'), /closed while Blender was starting:/);
+  assert.match(closedDuring('running'), /closed while Blender was running:/);
   assert.equal(closedDuring(null), null);
   assert.equal(closedDuring('something else'), null);
 });

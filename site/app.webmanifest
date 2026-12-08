@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Web Blender",
   "short_name": "Web Blender",
-  "description": "Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur.",
+  "description": "Blender, the free and open-source 3D creation suite, in a browser tab.",
   "version": "1.0.5",
   "start_url": "./index.html",
   "scope": "./",

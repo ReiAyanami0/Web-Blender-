@@ -57,6 +57,8 @@ test('the web manifest becomes a relative app.webmanifest and manifest.json is l
 });
 
 const OWN_REPO = 'https://github.com/ReiAyanami0/Web-Blender-';
+/** The upstream project's name ("computer" does not count). */
+const UPSTREAM = /heyputer|\bputer/i;
 
 /** Every element the upstream launcher looks up (getElementById / querySelector). */
 const LAUNCHER_IDS = [
@@ -69,21 +71,28 @@ test('the page mentions no other repository and links only to this project', () 
   const dir = makeSite();
   adaptForWeb(dir);
   const page = html(dir);
-  assert.doesNotMatch(page, /puter/i);
+  assert.doesNotMatch(page, UPSTREAM);
   assert.doesNotMatch(page, /og:image|twitter:/);
   const github = [...page.matchAll(/href="(https:\/\/github\.com[^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(github)], [OWN_REPO]);
   assert.ok(!existsSync(join(dir, 'og_card.png')), 'share image removed');
 });
 
-test('the launch page is the French "Web Blender" page', () => {
+const FRENCH = /[àâçéèêëîïôûùœÀÂÇÉÈÊ’«»]|\b(Lancer|Recharger|Stockage|Ordinateur|Journal|Préparation)\b/;
+
+test('the launch page is the English "Web Blender" page', () => {
   const dir = makeSite();
   adaptForWeb(dir);
   const page = html(dir);
-  assert.match(page, /<html lang="fr"/);
+  assert.match(page, /<html lang="en"/);
   assert.match(page, /<title>Web Blender<\/title>/);
   assert.match(page, /<h1[^>]*>Web Blender<\/h1>/);
-  assert.match(page, />Lancer Blender</);
+  assert.match(page, />Launch Blender</);
+  assert.match(page, /<summary>Startup log<\/summary>/);
+  assert.doesNotMatch(page, FRENCH);
+  const css = readFileSync(join(dir, 'launcher.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, FRENCH);
+  assert.match(css, /content: "Nothing yet\."/);
 });
 
 test('the page keeps every element the launcher needs', () => {
@@ -103,7 +112,7 @@ test('the upstream stylesheet is replaced by launcher.css', () => {
   assert.doesNotMatch(page, /index-C7fpELON\.css/);
   assert.ok(!existsSync(join(dir, 'assets/index-C7fpELON.css')));
   assert.ok(existsSync(join(dir, 'launcher.css')));
-  assert.doesNotMatch(readFileSync(join(dir, 'launcher.css'), 'utf8'), /puter/i);
+  assert.doesNotMatch(readFileSync(join(dir, 'launcher.css'), 'utf8'), UPSTREAM);
   assert.ok(existsSync(join(dir, 'assets/index-ik7j_WkV.js')), 'the launcher itself stays');
 });
 
@@ -113,6 +122,7 @@ test('the app manifest is named Web Blender', () => {
   const m = JSON.parse(readFileSync(join(dir, 'app.webmanifest'), 'utf8'));
   assert.equal(m.name, 'Web Blender');
   assert.equal(m.short_name, 'Web Blender');
+  assert.equal(m.description, 'Blender, the free and open-source 3D creation suite, in a browser tab.');
 });
 
 test('adapting twice gives the same page as adapting once', () => {

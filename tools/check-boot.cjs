@@ -14,7 +14,7 @@
 // erreur lisible au lieu de rester bloquée.
 //
 // Vérifie aussi que les gestes tactiles atteignent Blender ; qu'un téléphone reçoit un
-// avertissement avant tout téléchargement, avec les gestes et un bouton « Lancer Blender »,
+// avertissement avant tout téléchargement, avec les gestes et un bouton « Launch Blender »,
 // et qu'après un onglet fermé faute de mémoire la page dit à quelle étape ; qu'un navigateur qui refuse
 // le stockage de fichiers (onglet privé sur iPhone) est arrêté avant le téléchargement ;
 // et qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
@@ -90,13 +90,13 @@ async function checkBoot(browser, url, screenshot) {
           status: (document.getElementById('splash-status') || {}).textContent || '',
           steps: steps.join(' '),
           checks: checks.join(' '),
-          otherRepo: /puter/i.test(document.documentElement.outerHTML),
+          otherRepo: /heyputer|\bputer/i.test(document.documentElement.outerHTML), // not "computer"
         };
       });
     } catch {
       // the one-time reload destroyed the execution context: keep polling
     }
-    if (state.drawn || /Échec du démarrage/.test(state.status || '')) break;
+    if (state.drawn || /^Failed to start/.test(state.status || '')) break;
     await new Promise((r) => setTimeout(r, 1000));
   }
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -111,7 +111,7 @@ async function checkBoot(browser, url, screenshot) {
   if (!state.drawn) problems.push(`Blender drew nothing after ${seconds}s (status: "${state.status}")`);
   if (navigations > 2) problems.push(`${navigations} page loads: reload loop`);
   if (errors.length) problems.push('page errors: ' + errors.join(' | '));
-  if (state.drawn && !/^Démarrage de Blender/.test(state.status)) problems.push(`status not in French: "${state.status}"`);
+  if (state.drawn && !/^Starting Blender/.test(state.status)) problems.push(`status not in English: "${state.status}"`);
   if (state.drawn && state.steps !== 'download:done decompress:done start:active') {
     problems.push(`launch steps not followed: ${state.steps}`);
   }
@@ -191,7 +191,7 @@ async function checkPhone(browser, url) {
   }));
   const problems = [];
   if (shown.navHeight > 80) problems.push(`phone: the top bar wraps onto several lines (${shown.navHeight}px tall)`);
-  if (!shown.warning || !/téléphone ou une tablette/.test(shown.text) || /dernier essai/.test(shown.text)) {
+  if (!shown.warning || !/phone or tablet/.test(shown.text) || /Last time/.test(shown.text)) {
     problems.push(`phone: no clear notice (${JSON.stringify(shown)})`);
   }
   if (!shown.gestures) problems.push('phone: the touch gestures are not shown');
@@ -199,11 +199,11 @@ async function checkPhone(browser, url) {
   if (shown.progressShown) problems.push('phone: the launch steps show although nothing is loading');
   if (shown.device !== 'warn') problems.push(`phone: the device check is "${shown.device}", not a warning`);
   let boot = {};
-  if (shown.button === 'Lancer Blender') {
+  if (shown.button === 'Launch Blender') {
     await page.click('#start-btn');
     const started = Date.now();
     while (!heavy.length && Date.now() - started < 30000) await new Promise((r) => setTimeout(r, 500));
-    if (!heavy.length) problems.push('phone: "Lancer Blender" did not start the download');
+    if (!heavy.length) problems.push('phone: "Launch Blender" did not start the download');
     // Then Blender itself, started with fewer threads (memory).
     while (heavy.length && Date.now() - started < BOOT_TIMEOUT_MS) {
       boot = await page.evaluate(() => {
@@ -220,7 +220,7 @@ async function checkPhone(browser, url) {
           workers: typeof PThread !== 'undefined' ? PThread.nextWorkerID - 1 : 0,
         };
       }).catch(() => boot); // the one-time reload destroys the execution context
-      if (boot.drawn || /Échec du démarrage/.test(boot.status || '')) break;
+      if (boot.drawn || /^Failed to start/.test(boot.status || '')) break;
       await new Promise((r) => setTimeout(r, 1000));
     }
     if (!boot.drawn) problems.push(`phone: Blender drew nothing (status: "${boot.status}")`);
@@ -229,7 +229,7 @@ async function checkPhone(browser, url) {
       problems.push(`phone: ${boot.workers} workers for a pool of ${boot.pool}, not about 6`);
     }
   } else {
-    problems.push(`phone: no "Lancer Blender" button (got "${shown.button}")`);
+    problems.push(`phone: no "Launch Blender" button (got "${shown.button}")`);
   }
   await context.close();
   console.log(`phone: notice=${shown.warning} downloads-after-choice=${heavy.length > 0} drawn=${boot.drawn} ` +
@@ -254,7 +254,7 @@ async function checkPhone(browser, url) {
   }));
   await again.close();
   console.log(`phone after a closed tab: "${note.text.slice(0, 80)}…"`);
-  if (!note.shown || !/^Au dernier essai, la page s’est fermée pendant la décompression/.test(note.text)) {
+  if (!note.shown || !/^Last time, the page was closed during decompression/.test(note.text)) {
     problems.push(`phone: a tab closed during decompression is not explained (${JSON.stringify(note)})`);
   }
   return problems;
@@ -273,7 +273,7 @@ async function checkInsecure(browser, url) {
   await context.close();
   console.log(`insecure origin: "${status}"`);
   const problems = [];
-  if (!/^Échec du démarrage : cette page doit être ouverte en HTTPS/.test(status)) {
+  if (!/^Failed to start: this page must be opened over HTTPS/.test(status)) {
     problems.push(`insecure origin shows no clear error (status: "${status}")`);
   }
   if (threads !== 'bad') problems.push(`insecure origin: the multithread check is "${threads}", not an error`);
@@ -303,7 +303,7 @@ async function checkStorageRefused(browser, url) {
   await context.close();
   console.log(`storage refused: "${shown.status}"`);
   const problems = [];
-  if (!/^Échec du démarrage : .*navigation privée/.test(shown.status)) {
+  if (!/^Failed to start: .*[Pp]rivate browsing/.test(shown.status)) {
     problems.push(`storage refused: no clear error (status: "${shown.status}")`);
   }
   if (shown.storage !== 'bad') problems.push(`storage refused: the storage check is "${shown.storage}"`);
@@ -314,7 +314,7 @@ async function checkStorageRefused(browser, url) {
 /**
  * Scenario 5: a thread of Blender fails while it starts (here: storage refused to the
  * workers only, as the main page cannot see it). The page must show the failure and
- * offer a reload, not "Démarrage…" forever.
+ * offer a reload, not "Starting…" forever.
  */
 async function checkThreadFailure(browser, root) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-broken-'));
@@ -357,7 +357,7 @@ async function checkThreadFailure(browser, root) {
       break;
     }
     shown = result;
-    if (/^Échec du démarrage/.test(shown.status)) break;
+    if (/^Failed to start/.test(shown.status)) break;
     await new Promise((r) => setTimeout(r, 1000));
   }
   await context.close();
@@ -367,8 +367,8 @@ async function checkThreadFailure(browser, root) {
   console.log(`thread failure: "${shown.status}" button="${shown.button}" frozen=${frozen}`);
   const problems = [];
   if (frozen) problems.push('thread failure: the page froze (it no longer answers)');
-  if (!/^Échec du démarrage/.test(shown.status)) problems.push(`thread failure: stuck on "${shown.status}"`);
-  if (shown.button !== 'Recharger la page') problems.push(`thread failure: button "${shown.button}"`);
+  if (!/^Failed to start/.test(shown.status)) problems.push(`thread failure: stuck on "${shown.status}"`);
+  if (shown.button !== 'Reload the page') problems.push(`thread failure: button "${shown.button}"`);
   if (!shown.logOpen) problems.push('thread failure: the startup log stays closed');
   if (shown.start !== 'error') problems.push(`thread failure: start step is "${shown.start}"`);
   return problems;

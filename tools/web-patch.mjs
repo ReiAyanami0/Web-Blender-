@@ -18,7 +18,7 @@ const WEB_FILES = join(dirname(fileURLToPath(import.meta.url)), 'web');
 
 /** Name and description shared by the page and the app manifest. */
 const APP_NAME = 'Web Blender';
-const APP_DESCRIPTION = 'Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur.';
+const APP_DESCRIPTION = 'Blender, the free and open-source 3D creation suite, in a browser tab.';
 
 /**
  * The launcher script the page starts: the module entry of the original page, or the

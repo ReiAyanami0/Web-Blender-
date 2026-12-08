@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="fr" style="background: #1d1d1d">
+<html lang="en" style="background: #1d1d1d">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Web Blender</title>
     <meta
       name="description"
-      content="Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur : rien à installer, vos fichiers restent sur votre ordinateur."
+      content="Blender, the free and open-source 3D creation suite, in a browser tab: nothing to install, and your files stay on your computer."
     />
     <meta name="theme-color" content="#1d1d1d" />
     <meta name="color-scheme" content="dark" />
@@ -26,7 +26,7 @@
           <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
             <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
           </svg>
-          Code source
+          Source code
         </a>
       </header>
 
@@ -42,57 +42,57 @@
             </svg>
             <h1 class="title">Web Blender</h1>
           </div>
-          <p class="lede">Blender, le logiciel libre de création 3D, dans un onglet de votre navigateur.</p>
+          <p class="lede">Blender, the free and open-source 3D creation suite, in a browser tab.</p>
           <p class="purpose">
-            Cette page sert à utiliser Blender sans rien installer : modélisez, animez et faites vos
-            rendus avec la vraie interface de Blender. Tout se passe dans votre navigateur, et vos
-            fichiers restent sur votre ordinateur.
+            This page lets you use Blender without installing anything: model, animate and render
+            with Blender's real interface. Everything runs in your browser, and your files stay on
+            your computer.
           </p>
 
           <div id="stage-card" class="launch-panel" data-phase="loading">
-            <ol class="steps" aria-label="Étapes du lancement">
-              <li data-step="download" data-state="todo">Téléchargement</li>
-              <li data-step="decompress" data-state="todo">Décompression</li>
-              <li data-step="start" data-state="todo">Démarrage</li>
+            <ol class="steps" aria-label="Launch steps">
+              <li data-step="download" data-state="todo">Download</li>
+              <li data-step="decompress" data-state="todo">Decompress</li>
+              <li data-step="start" data-state="todo">Start</li>
             </ol>
 
-            <div class="progress-track" role="progressbar" aria-label="Progression du lancement" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-track" role="progressbar" aria-label="Launch progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div id="progress-fill" class="progress-fill"></div>
             </div>
             <div class="progress-meta">
-              <p id="splash-status" class="status">Préparation…</p>
+              <p id="splash-status" class="status">Preparing…</p>
               <span id="progress-percent" class="percent"></span>
             </div>
-            <span id="progress-phase" hidden>Préparation</span>
+            <span id="progress-phase" hidden>Preparing</span>
 
             <div id="gpu-warning" class="notice" role="status" hidden>
               <p id="gpu-warning-text"></p>
               <ul id="touch-help" class="touch-help" hidden>
-                <li><b>Un doigt</b> : cliquer, glisser</li>
-                <li><b>Deux doigts</b> : tourner la vue</li>
-                <li><b>Pincer</b> : zoomer</li>
-                <li><b>Appui long</b> ou <b>tape à deux doigts</b> : clic droit</li>
+                <li><b>One finger</b>: click, drag</li>
+                <li><b>Two fingers</b>: rotate the view</li>
+                <li><b>Pinch</b>: zoom</li>
+                <li><b>Long press</b> or <b>two-finger tap</b>: right click</li>
               </ul>
               <label id="gpu-ack-row" class="ack" hidden>
                 <input type="checkbox" id="gpu-ack" />
-                <span>Lancer quand même avec le rendu logiciel (très lent)</span>
+                <span>Launch anyway with software rendering (very slow)</span>
               </label>
             </div>
 
-            <button id="start-btn" type="button" class="start-btn" disabled>Lancer Blender</button>
-            <p class="weight">Environ 60 Mo à télécharger.</p>
+            <button id="start-btn" type="button" class="start-btn" disabled>Launch Blender</button>
+            <p class="weight">About 60 MB to download.</p>
           </div>
 
-          <ul class="checks" aria-label="Compatibilité de ce navigateur">
+          <ul class="checks" aria-label="What this browser supports">
             <li id="check-webgpu" data-state="pending">WebGPU</li>
-            <li id="check-threads" data-state="pending">Multithread</li>
-            <li id="check-storage" data-state="pending">Stockage</li>
-            <li id="check-device" data-state="pending">Ordinateur</li>
+            <li id="check-threads" data-state="pending">Multithreading</li>
+            <li id="check-storage" data-state="pending">Storage</li>
+            <li id="check-device" data-state="pending">Computer</li>
           </ul>
 
           <details id="startup-log" class="log">
-            <summary>Journal de démarrage</summary>
-            <div id="console-output" class="log-box" role="log" aria-label="Journal de démarrage"></div>
+            <summary>Startup log</summary>
+            <div id="console-output" class="log-box" role="log" aria-label="Startup log"></div>
           </details>
         </div>
       </main>

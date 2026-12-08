@@ -18,14 +18,14 @@ fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Page
   avec l'accélération matérielle activée.
 - **Sur téléphone ou tablette**, Blender tourne mais à l'étroit : il faut un appareil
   récent, car le navigateur ferme l'onglet qui prend trop de mémoire. Avant de télécharger
-  quoi que ce soit, la page le rappelle, montre les gestes tactiles et attend « Lancer
+  quoi que ce soit, la page le rappelle, montre les gestes tactiles et attend « Launch
   Blender ». Elle démarre alors Blender avec moins de threads, pour économiser la mémoire.
   Si l'onglet se ferme quand même, la page dit à la visite suivante à quelle étape c'est
   arrivé.
 - **Pas de navigation privée sur iPhone ou iPad** : ces onglets refusent à la page
   l'espace de fichiers (OPFS) où Blender range ses fichiers. La page le vérifie avant de
   télécharger et l'indique ; sans cette vérification, Blender restait bloqué sur
-  « Démarrage… ».
+  « Starting… ».
 - **Environ 60 Mo** à télécharger au premier lancement. Le navigateur les garde ensuite
   en cache.
 - Au tout premier chargement, **la page se recharge une fois toute seule** : c'est normal
@@ -118,11 +118,11 @@ s'installer, d'où le rechargement unique de la page.
 **Ce qui a changé par rapport au paquet ChromeOS :**
 
 - La page d'accueil est remplacée par une nouvelle page de lancement, « Web Blender »,
-  en français (`tools/web/index.html` et `tools/web/launcher.css`) : description, étapes
+  en anglais (`tools/web/index.html` et `tools/web/launcher.css`) : description, étapes
   du lancement, progression, vérifications du navigateur (WebGPU, multithread,
   ordinateur) et journal de démarrage. Le seul lien affiché mène au code source de ce
-  dépôt. Le script du lanceur d'origine est gardé tel quel ; `web-bootstrap.js` traduit
-  ses messages en français.
+  dépôt. Le script du lanceur d'origine est gardé tel quel, et ses messages, en anglais,
+  s'affichent tels quels ; `web-bootstrap.js` en déduit l'étape en cours.
 - `iwa-bootstrap.js`, propre à ChromeOS, est remplacé par `web-bootstrap.js`.
 - Le lien vers le manifeste est relatif, pour fonctionner sous `/<dépôt>/`.
 - Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement, et

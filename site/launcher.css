@@ -446,7 +446,7 @@ body {
 }
 
 .log-box:empty::before {
-  content: "Rien pour l’instant.";
+  content: "Nothing yet.";
   color: var(--muted);
 }
 
