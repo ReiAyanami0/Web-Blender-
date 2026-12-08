@@ -2,7 +2,7 @@
   "name": "web-blender",
   "version": "1.0.0",
   "private": true,
-  "description": "Blender (WebAssembly + WebGPU) sur une page web, à partir de la release chromeOS-build de HeyPuter/blender-wasm",
+  "description": "Blender (WebAssembly + WebGPU) on a web page, from the chromeOS-build release of HeyPuter/blender-wasm",
   "type": "module",
   "license": "GPL-2.0-or-later",
   "engines": { "node": ">=18" },

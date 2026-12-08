@@ -1,175 +1,166 @@
 # Web Blender
 
-Le vrai **Blender 5.3** (alpha), compilé en WebAssembly avec un rendu WebGPU, qui tourne
-dans un simple onglet de navigateur. Rien à installer.
+The real **Blender 5.3** (alpha), compiled to WebAssembly with WebGPU rendering, running
+in an ordinary browser tab. Nothing to install.
 
-![Blender dans le navigateur](docs/capture.png)
+![Blender in the browser](docs/capture.png)
 
-Le moteur vient de la release
+The engine comes from the
 [`chromeOS-build`](https://github.com/HeyPuter/blender-wasm/releases/tag/chromeOS-build)
-du projet [HeyPuter/blender-wasm](https://github.com/HeyPuter/blender-wasm). Leur fichier
-`blender5.swbn` est une application web empaquetée pour ChromeOS (« Isolated Web App ») qui
-contient le site complet, déjà compilé. Ce dépôt l'extrait et l'adapte pour qu'il
-fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Pages compris.
+release of the [HeyPuter/blender-wasm](https://github.com/HeyPuter/blender-wasm) project.
+Their `blender5.swbn` file is a web app packaged for ChromeOS (an "Isolated Web App") that
+holds the whole site, already compiled. This repository extracts it and adapts it so that
+it works as an ordinary web page, which can be hosted anywhere, GitHub Pages included.
 
-## Ce qu'il faut pour l'utiliser
+## What you need
 
-- **Un navigateur WebGPU** : sur ordinateur, Chrome ou Edge récent (version 113 ou plus),
-  avec l'accélération matérielle activée.
-- **Sur téléphone ou tablette**, Blender tourne mais à l'étroit : il faut un appareil
-  récent, car le navigateur ferme l'onglet qui prend trop de mémoire. Avant de télécharger
-  quoi que ce soit, la page le rappelle, montre les gestes tactiles et attend « Launch
-  Blender ». Elle démarre alors Blender avec moins de threads, pour économiser la mémoire.
-  Si l'onglet se ferme quand même, la page dit à la visite suivante à quelle étape c'est
-  arrivé.
-- **Pas de navigation privée sur iPhone ou iPad** : ces onglets refusent à la page
-  l'espace de fichiers (OPFS) où Blender range ses fichiers. La page le vérifie avant de
-  télécharger et l'indique ; sans cette vérification, Blender restait bloqué sur
-  « Starting… ».
-- **Environ 60 Mo** à télécharger au premier lancement. Le navigateur les garde ensuite
-  en cache.
-- Au tout premier chargement, **la page se recharge une fois toute seule** : c'est normal
-  (voir « Comment ça marche »).
+- **A WebGPU browser**: on a computer, a recent Chrome or Edge (version 113 or later),
+  with hardware acceleration turned on.
+- **On a phone or tablet**, Blender runs, but it is a tight fit: you need a recent device,
+  because the browser closes a tab that uses too much memory. Before downloading anything,
+  the page says so, shows the touch gestures and waits for "Launch Blender". It then starts
+  Blender with fewer threads, to save memory. If the tab closes anyway, the page tells you
+  on your next visit at which step it happened.
+- **No private browsing on iPhone or iPad**: those tabs refuse the page the file storage
+  (OPFS) where Blender keeps its files. The page checks this before downloading and says
+  so; without that check, Blender stayed stuck on "Starting…".
+- **About 60 MB** to download the first time. The browser then keeps it in its cache.
+- On the very first visit, **the page reloads once by itself**: this is expected (see
+  "How it works").
 
-Si le navigateur n'a qu'un rendu WebGPU *logiciel* (pas de GPU disponible), un
-avertissement s'affiche : cochez la case pour lancer quand même. Blender sera alors
-très lent.
+If the browser only has *software* WebGPU rendering (no GPU available), a warning is
+shown: tick the box to launch anyway. Blender will then be very slow.
 
-**Sur écran tactile**, les gestes sont traduits en souris pour Blender :
+**On a touch screen**, gestures are turned into mouse input for Blender:
 
-| Geste | Dans Blender |
+| Gesture | In Blender |
 |---|---|
-| Toucher | clic |
-| Glisser un doigt | glisser au bouton gauche (sélection par cadre, curseurs…) |
-| Glisser deux doigts | bouton du milieu : tourner la vue 3D, faire défiler ailleurs |
-| Pincer ou écarter | molette : zoom |
-| Appui long, ou toucher à deux doigts | clic droit (menu contextuel) |
+| Tap | click |
+| Drag one finger | left-button drag (box select, sliders…) |
+| Drag two fingers | middle button: rotate the 3D view, scroll elsewhere |
+| Pinch or spread | mouse wheel: zoom |
+| Long press, or two-finger tap | right click (context menu) |
 
-## Lancer en local
+## Run it locally
 
-Il faut [Node.js](https://nodejs.org) 18 ou plus. Aucune dépendance à installer.
+You need [Node.js](https://nodejs.org) 18 or later. There are no dependencies to install.
 
 ```bash
 npm start
-# puis ouvrir http://localhost:8080
+# then open http://localhost:8080
 ```
 
-`npm start` lance `tools/serve.mjs`, un petit serveur qui envoie les en-têtes de sécurité
-dont Blender a besoin. Options utiles :
+`npm start` runs `tools/serve.mjs`, a small server that sends the security headers
+Blender needs. Useful options:
 
 ```bash
-node tools/serve.mjs site 8080 --no-isolation          # sans ces en-têtes, comme GitHub Pages
-node tools/serve.mjs site 8080 --base /Web-Blender-/   # sous un sous-chemin, comme GitHub Pages
+node tools/serve.mjs site 8080 --no-isolation          # without those headers, like GitHub Pages
+node tools/serve.mjs site 8080 --base /Web-Blender-/   # under a sub-path, like GitHub Pages
 ```
 
-## En ligne
+## Online
 
 **https://reiayanami0.github.io/Web-Blender-/**
 
-GitHub Pages sert la branche `gh-pages`, qui contient une copie de `site/`. Elle se met à
-jour toute seule : à chaque push sur la branche par défaut, le workflow
-**« Publier sur GitHub Pages »** (`.github/workflows/pages.yml`) lance les tests puis
-recopie `site/` dans `gh-pages`. On peut aussi le lancer à la main depuis l'onglet
-**Actions**, ou publier depuis son ordinateur :
+GitHub Pages serves the `gh-pages` branch, which holds a copy of `site/`. It updates by
+itself: on every push to the default branch, the **"Publish to GitHub Pages"** workflow
+(`.github/workflows/pages.yml`) runs the tests, then copies `site/` to `gh-pages`. You can
+also run it by hand from the **Actions** tab, or publish from your own computer:
 
 ```bash
 bash tools/publish-gh-pages.sh
 ```
 
-Pour une copie de ce dépôt ailleurs : **Settings → Pages → « Deploy from a branch »**,
-branche `gh-pages`, dossier `/ (root)`. N'importe quel autre hébergeur de fichiers
-statiques convient aussi : il suffit de publier le contenu de `site/`.
+For a copy of this repository elsewhere: **Settings → Pages → "Deploy from a branch"**,
+branch `gh-pages`, folder `/ (root)`. Any other static file host works too: just publish
+the contents of `site/`.
 
-## Mettre à jour Blender
+## Updating Blender
 
-Quand HeyPuter publie un nouveau `.swbn` :
+When HeyPuter publishes a new `.swbn`:
 
 ```bash
-node tools/extract-swbn.mjs chemin/vers/blender5.swbn site
+node tools/extract-swbn.mjs path/to/blender5.swbn site
 ```
 
-Le script décode le paquet, réécrit `site/` et applique les adaptations web. Si la page
-d'origine a trop changé pour être adaptée sans risque, il s'arrête avec un message
-d'erreur au lieu de produire une page à moitié modifiée.
+The script decodes the package, rewrites `site/` and applies the web adaptations. If the
+original page has changed too much to be adapted safely, it stops with an error message
+instead of producing a half-modified page.
 
-## Comment ça marche
+## How it works
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `site/blender.wasm.zst` | Blender compilé en WebAssembly (23 Mo compressé, 138 Mo une fois décompressé) |
-| `site/assets.tar.zst` | ressources de Blender, Python 3.13 et numpy (36 Mo compressé) |
-| `site/blender.js` | code de liaison Emscripten |
-| `site/assets/index-*.js` | lanceur d'origine : téléchargement, décompression, écran de chargement |
-| `site/wgsl-cache.json` | shaders WebGPU précompilés, pour un démarrage plus rapide |
-| `site/web-bootstrap.js` | **ajouté** : isolation, lancement automatique de Blender, gestes tactiles |
-| `site/coi-sw.js` | **ajouté** : service worker qui ajoute les en-têtes COOP/COEP |
-| `tools/extract-swbn.mjs` | extrait un `.swbn` (format CBOR) dans `site/` |
-| `tools/web-patch.mjs` | adapte la page ChromeOS pour le web |
-| `tools/serve.mjs` | serveur local |
-| `tools/publish-gh-pages.sh` | copie `site/` dans la branche `gh-pages` |
+| `site/blender.wasm.zst` | Blender compiled to WebAssembly (23 MB compressed, 138 MB once decompressed) |
+| `site/assets.tar.zst` | Blender's resources, Python 3.13 and numpy (36 MB compressed) |
+| `site/blender.js` | Emscripten glue code |
+| `site/assets/index-*.js` | original launcher: download, decompression, loading screen |
+| `site/wgsl-cache.json` | precompiled WebGPU shaders, for a faster start |
+| `site/web-bootstrap.js` | **added**: isolation, automatic Blender launch, touch gestures |
+| `site/coi-sw.js` | **added**: service worker that adds the COOP/COEP headers |
+| `tools/extract-swbn.mjs` | extracts a `.swbn` (CBOR format) into `site/` |
+| `tools/web-patch.mjs` | adapts the ChromeOS page for the web |
+| `tools/serve.mjs` | local server |
+| `tools/publish-gh-pages.sh` | copies `site/` to the `gh-pages` branch |
 
-**Pourquoi un service worker ?** Blender utilise plusieurs threads, ce qui demande
-`SharedArrayBuffer`. Les navigateurs ne l'autorisent que sur une page « isolée », servie
-avec les en-têtes `Cross-Origin-Opener-Policy: same-origin` et
-`Cross-Origin-Embedder-Policy: require-corp`. GitHub Pages ne permet pas de les ajouter.
-`coi-sw.js` les ajoute donc lui-même à chaque réponse. Au premier passage il doit d'abord
-s'installer, d'où le rechargement unique de la page.
+**Why a service worker?** Blender uses several threads, which requires
+`SharedArrayBuffer`. Browsers only allow it on an "isolated" page, served with the
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`
+headers. GitHub Pages does not let you add them, so `coi-sw.js` adds them itself to every
+response. On the first visit it must install first, hence the single reload of the page.
 
-**Ce qui a changé par rapport au paquet ChromeOS :**
+**What changed compared with the ChromeOS package:**
 
-- La page d'accueil est remplacée par une nouvelle page de lancement, « Web Blender »,
-  en anglais (`tools/web/index.html` et `tools/web/launcher.css`) : description, étapes
-  du lancement, progression, vérifications du navigateur (WebGPU, multithread,
-  ordinateur) et journal de démarrage. Le seul lien affiché mène au code source de ce
-  dépôt. Le script du lanceur d'origine est gardé tel quel, et ses messages, en anglais,
-  s'affichent tels quels ; `web-bootstrap.js` en déduit l'étape en cours.
-- `iwa-bootstrap.js`, propre à ChromeOS, est remplacé par `web-bootstrap.js`.
-- Le lien vers le manifeste est relatif, pour fonctionner sous `/<dépôt>/`.
-- Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement, et
-  Blender démarre avec 2 threads de calcul et 6 workers préparés d'avance au lieu de 32.
-- Le lanceur d'origine et `blender.js` reçoivent quelques remplacements exacts
-  (`tools/web-patch.mjs`) pour économiser la mémoire : le décompresseur et la copie de
-  `blender.wasm` sont libérés dès qu'ils ne servent plus, et la page peut choisir combien
-  de workers Blender prépare d'avance. Mesuré dans Chromium, Blender affiché : 1 465 Mo
-  avant, 1 309 Mo après ces libérations, 1 050 Mo avec les réglages des téléphones.
-- Les gestes sur écran tactile sont traduits en événements de souris (voir plus haut).
-- Sans sélecteur de dossier, le dialogue de File → Open ne proposait que de glisser-déposer
-  un dossier, impossible sur téléphone. Un remplacement exact dans le lanceur y fait ajouter
-  par `web-bootstrap.js` le bouton **Choose files** (voir « Limites connues »).
-- Le code WebGPU de `blender.js` ne détruisait jamais les tampons et textures que Blender
-  lâchait : leur mémoire graphique attendait le ramasse-miettes, qui ne venait pas. Chaque
-  zoom sur une scène un peu lourde en ajoutait des centaines de Mo (1,5 Go après deux
-  pincements sur un fichier de 5 Mo), jusqu'à ce qu'iOS ferme la page, qui se rechargeait.
-  `tools/web/gpu-reclaim.js`, recopié dans `blender.js`, les détruit dès que plus rien ne
-  peut s'en servir : la mémoire graphique reste vers 420 Mo.
-- Sur téléphone, les vues 3D d'un fichier ouvert passent en mode **Solid** : Material
-  Preview et Rendered lancent EEVEE, qui réserve à lui seul plus de 1 Go de mémoire
-  graphique.
+- The home page is replaced by a new launch page, "Web Blender" (`tools/web/index.html`
+  and `tools/web/launcher.css`): description, launch steps, progress, browser checks
+  (WebGPU, multithreading, computer) and startup log. The only link shown leads to this
+  repository's source code. The original launcher script is kept as it is, and its
+  messages are shown as it writes them; `web-bootstrap.js` works out the current step
+  from them.
+- `iwa-bootstrap.js`, specific to ChromeOS, is replaced by `web-bootstrap.js`.
+- The link to the manifest is relative, so that it works under `/<repository>/`.
+- On phones and tablets, a warning is shown before anything is downloaded, and Blender
+  starts with 2 worker threads and 6 workers prepared in advance instead of 32.
+- The original launcher and `blender.js` get a few exact replacements
+  (`tools/web-patch.mjs`) to save memory: the decompressor and the copy of `blender.wasm`
+  are released as soon as they are no longer needed, and the page can choose how many
+  workers Blender prepares in advance. Measured in Chromium, with Blender on screen:
+  1,465 MB before, 1,309 MB after these releases, 1,050 MB with the phone settings.
+- Touch screen gestures are turned into mouse events (see above).
+- Without a folder picker, the File → Open dialog only offered to drag and drop a folder,
+  which a phone cannot do. An exact replacement in the launcher has `web-bootstrap.js` add
+  a **Choose files** button to it (see "Known limitations").
+- The WebGPU code in `blender.js` never destroyed the buffers and textures Blender let go
+  of: their graphics memory waited for a garbage collection that never came. Every zoom
+  on a slightly heavy scene added hundreds of MB (1.5 GB after two pinches on a 5 MB
+  file), until iOS closed the page, which then reloaded. `tools/web/gpu-reclaim.js`,
+  copied into `blender.js`, destroys them as soon as nothing can use them any more: the
+  graphics memory stays around 420 MB.
+- On phones, the 3D views of an opened file switch to **Solid** mode: Material Preview and
+  Rendered start EEVEE, which on its own reserves more than 1 GB of graphics memory.
 
-## Limites connues
+## Known limitations
 
-- C'est une version **alpha** de Blender portée sur le web : certaines fonctions peuvent
-  manquer ou planter.
-- Les modules Python qui utilisent `multiprocessing` ne marchent pas (pas de processus
-  dans un navigateur).
-- **File → Open** passe, sur ordinateur avec Chrome ou Edge, par le sélecteur de dossier du
-  navigateur. Ailleurs (iPhone, iPad, Android, Firefox), le bouton **Choose files** ouvre le
-  sélecteur de fichiers de l'appareil (l'app Fichiers sur iPhone) : choisissez le `.blend`,
-  avec les images ou autres fichiers qu'il utilise. Ils apparaissent dans Blender, en lecture
-  seule et sans sous-dossiers, dans `/mnt/Picked files`, le `.blend` déjà choisi : il reste
-  à toucher **Open**. Des textures rangées dans un sous-dossier ne sont pas retrouvées :
-  emballez-les d'abord dans le `.blend` (File → External Data → Pack Resources).
-- Sans sélecteur de dossier, **Save** télécharge le `.blend` (sur iPhone, Safari le range
-  dans Téléchargements, dans l'app Fichiers). Les préférences restent dans le stockage du
-  navigateur.
-- Si un thread de Blender plante pendant le démarrage, la page affiche l'échec, ouvre le
-  journal de démarrage et propose de recharger.
-- Sur téléphone et tablette, Material Preview et Rendered (EEVEE) demandent plus de
-  mémoire graphique qu'un téléphone n'en accorde : la page risque d'être fermée.
-- Sur téléphone et tablette, le clavier virtuel ne s'ouvre pas : pas de saisie de texte
-  ni de raccourcis clavier. L'interface de Blender, pensée pour la souris, y reste petite.
-- Le fonctionnement sur iPhone et iPad n'a été vérifié qu'en émulation dans Chromium : la
-  mémoire qu'iOS accorde à un onglet dépend de l'appareil.
+- This is an **alpha** version of Blender ported to the web: some features may be missing
+  or crash.
+- Python modules that use `multiprocessing` do not work (a browser has no processes).
+- **File → Open** uses the browser's folder picker on a computer with Chrome or Edge.
+  Elsewhere (iPhone, iPad, Android, Firefox), the **Choose files** button opens the
+  device's file picker (the Files app on iPhone): choose the `.blend` file, together with
+  the images or other files it uses. They show up in Blender, read-only and without
+  subfolders, in `/mnt/Picked files`, with the `.blend` already selected: all that is
+  left is to tap **Open**. Textures kept in a subfolder are not found: pack them into the
+  `.blend` first (File → External Data → Pack Resources).
+- Without a folder picker, **Save** downloads the `.blend` (on iPhone, Safari puts it in
+  Downloads, in the Files app). Preferences stay in the browser's storage.
+- If one of Blender's threads crashes during startup, the page shows the failure, opens
+  the startup log and offers to reload.
+- On phones and tablets, Material Preview and Rendered (EEVEE) need more graphics memory
+  than a phone allows: the page may be closed.
+- On phones and tablets, the on-screen keyboard does not open: no text input and no
+  keyboard shortcuts. Blender's interface, designed for a mouse, stays small there.
+- On iPhone and iPad, it has only been checked in emulation in Chromium: the memory iOS
+  gives a tab depends on the device.
 
 ## Tests
 
@@ -177,16 +168,15 @@ s'installer, d'où le rechargement unique de la page.
 npm test
 ```
 
-Ils couvrent l'extraction du paquet, les adaptations de la page (y compris le fait de les
-appliquer deux fois), la libération de la mémoire graphique, le serveur local et la
-publication sur `gh-pages`.
-`tools/check-boot.cjs` vérifie en plus que Blender démarre vraiment dans Chromium (voir
-l'en-tête du fichier).
+They cover extracting the package, adapting the page (including applying the changes
+twice), freeing graphics memory, the local server and publishing to `gh-pages`.
+`tools/check-boot.cjs` also checks that Blender really starts in Chromium (see the header
+of the file).
 
-## Crédits et licence
+## Credits and license
 
-- [Blender](https://www.blender.org), par la Blender Foundation et ses contributeurs,
-  sous licence GPL.
-- Portage WebAssembly/WebGPU par [HeyPuter/blender-wasm](https://github.com/HeyPuter/blender-wasm),
-  sous licence GPL v2. C'est là que se trouve le code source du moteur contenu dans `site/`.
-- Ce dépôt est distribué sous la même licence (voir [`LICENSE`](LICENSE)).
+- [Blender](https://www.blender.org), by the Blender Foundation and its contributors,
+  under the GPL.
+- WebAssembly/WebGPU port by [HeyPuter/blender-wasm](https://github.com/HeyPuter/blender-wasm),
+  under GPL v2. That is where the source code of the engine in `site/` lives.
+- This repository is distributed under the same license (see [`LICENSE`](LICENSE)).
