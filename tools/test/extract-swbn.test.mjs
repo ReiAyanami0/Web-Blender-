@@ -55,6 +55,8 @@ test('the command line extracts the bundle and adapts it for the web in one go',
     '/index.html': fix('index.html'),
     '/.well-known/manifest.webmanifest': fix('manifest.webmanifest'),
     '/iwa-bootstrap.js': '/* iwa */',
+    '/assets/index-ik7j_WkV.js': fix('launcher.js'),
+    '/blender.js': fix('blender.js'),
   }));
   const out = join(dir, 'site');
   execFileSync(process.execPath, [join(here, '..', 'extract-swbn.mjs'), src, out]);

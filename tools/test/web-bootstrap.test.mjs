@@ -100,3 +100,153 @@ test('a thread of Blender that fails while starting is a fatal log line', () => 
   assert.equal(isFatalLog('[log] loading Blender…'), false);
   assert.equal(isFatalLog('[log] [err] unexpected error: NotFoundError'), false);
 });
+
+// --- Écran tactile : gestes traduits en souris pour Blender ----------------------
+
+const { createTouchMouse } = load();
+const at = (x, y, id = 0) => ({ id, x, y });
+/** Short form of the mouse events a gesture produces, e.g. "move 10,10 | down 0 10,10". */
+function brief(actions) {
+  return actions
+    .map((a) => {
+      if (a.type === 'wheel') return `wheel ${a.deltaY > 0 ? '+' : '-'} ${a.x},${a.y}`;
+      const name = a.type.replace('mouse', '');
+      return name === 'move' ? `move ${a.x},${a.y}` : `${name} ${a.button} ${a.x},${a.y}`;
+    })
+    .join(' | ');
+}
+
+test('a tap is a left click where the finger was', () => {
+  const touch = createTouchMouse();
+  assert.equal(brief(touch.start([at(10, 20)])), '');
+  assert.equal(brief(touch.end([])), 'move 10,20 | down 0 10,20 | up 0 10,20');
+});
+
+test('a finger that slides drags with the left button, from where it landed', () => {
+  const touch = createTouchMouse();
+  touch.start([at(10, 20)]);
+  assert.equal(brief(touch.move([at(12, 21)])), '', 'a tiny slide is still a tap');
+  assert.equal(brief(touch.move([at(30, 20)])), 'move 10,20 | down 0 10,20 | move 30,20');
+  const drag = touch.move([at(40, 25)]);
+  assert.equal(brief(drag), 'move 40,25');
+  assert.equal(drag[0].buttons, 1);
+  assert.equal(drag[0].movementX, 10);
+  assert.equal(drag[0].movementY, 5);
+  assert.equal(brief(touch.end([])), 'up 0 40,25');
+});
+
+test('a long press is a right click, and nothing more until the finger lifts', () => {
+  const touch = createTouchMouse();
+  touch.start([at(50, 60)]);
+  assert.equal(brief(touch.longPress()), 'move 50,60 | down 2 50,60 | up 2 50,60');
+  assert.equal(brief(touch.move([at(90, 60)])), '');
+  assert.equal(brief(touch.end([])), '');
+  assert.equal(brief(touch.longPress()), '', 'no finger down: no right click');
+});
+
+test('a long press after the finger moved does nothing', () => {
+  const touch = createTouchMouse();
+  touch.start([at(10, 10)]);
+  touch.move([at(40, 10)]);
+  assert.equal(brief(touch.longPress()), '');
+});
+
+test('two fingers that slide together turn the view with the middle button', () => {
+  const touch = createTouchMouse();
+  touch.start([at(100, 100, 1)]);
+  assert.equal(brief(touch.start([at(100, 100, 1), at(200, 100, 2)])), '');
+  assert.equal(
+    brief(touch.move([at(100, 130, 1), at(200, 130, 2)])),
+    'move 150,100 | down 1 150,100 | move 150,130',
+  );
+  const turn = touch.move([at(110, 140, 1), at(210, 140, 2)]);
+  assert.equal(brief(turn), 'move 160,140');
+  assert.equal(turn[0].buttons, 4);
+  assert.equal(brief(touch.end([at(210, 140, 2)])), 'up 1 160,140');
+  assert.equal(brief(touch.move([at(250, 140, 2)])), '', 'the finger left behind does nothing');
+  assert.equal(brief(touch.end([])), '');
+});
+
+test('two fingers that spread or pinch zoom with the wheel', () => {
+  const touch = createTouchMouse();
+  touch.start([at(100, 100, 1), at(200, 100, 2)]);
+  const spread = touch.move([at(60, 100, 1), at(240, 100, 2)]);
+  assert.match(brief(spread), /^move 150,100( \| wheel - 150,100)+$/, 'spreading zooms in (wheel up), over the fingers');
+  const pinch = touch.move([at(100, 100, 1), at(200, 100, 2)]);
+  assert.match(brief(pinch), /^(wheel \+ 150,100( \| )?)+$/, 'pinching zooms out (wheel down)');
+  assert.equal(brief(touch.end([])), '');
+});
+
+test('a two-finger tap is a right click between the fingers', () => {
+  const touch = createTouchMouse();
+  touch.start([at(100, 100, 1), at(140, 100, 2)]);
+  assert.equal(brief(touch.end([at(140, 100, 2)])), 'move 120,100 | down 2 120,100 | up 2 120,100');
+  assert.equal(brief(touch.end([])), '');
+});
+
+test('a second finger during a left drag is ignored', () => {
+  const touch = createTouchMouse();
+  touch.start([at(10, 10, 1)]);
+  touch.move([at(50, 10, 1)]);
+  assert.equal(brief(touch.start([at(50, 10, 1), at(90, 90, 2)])), '');
+  assert.equal(brief(touch.move([at(60, 10, 1), at(90, 90, 2)])), 'move 60,10');
+  assert.equal(brief(touch.end([at(90, 90, 2)])), 'up 0 60,10');
+  assert.equal(brief(touch.end([])), '');
+});
+
+test('a cancelled touch releases the button it held', () => {
+  const touch = createTouchMouse();
+  touch.start([at(10, 10)]);
+  touch.move([at(50, 10)]);
+  assert.equal(brief(touch.cancel()), 'up 0 50,10');
+  assert.equal(brief(touch.cancel()), '');
+  touch.start([at(5, 5)]);
+  assert.equal(brief(touch.end([])), 'move 5,5 | down 0 5,5 | up 0 5,5', 'the next tap works');
+});
+
+// --- Onglet fermé par le navigateur (mémoire) : on le dit à la visite suivante ----
+
+const { closedDuring } = load();
+
+test('a tab closed during a launch step is explained at the next visit', () => {
+  assert.equal(
+    closedDuring('decompress'),
+    'Au dernier essai, la page s’est fermée pendant la décompression : l’appareil a sans doute manqué de mémoire.',
+  );
+  assert.match(closedDuring('download'), /pendant le téléchargement/);
+  assert.match(closedDuring('start'), /pendant le démarrage de Blender/);
+  assert.match(closedDuring('running'), /pendant que Blender tournait/);
+  assert.equal(closedDuring(null), null);
+  assert.equal(closedDuring('something else'), null);
+});
+
+const { pace: paceIn } = load();
+// Arrays made in the script's own context: copy them before comparing.
+const pace = (...args) => [...paceIn(...args)];
+
+test('a press and a release reach Blender apart, or it misses the click', () => {
+  const tap = [{ type: 'mousemove' }, { type: 'mousedown' }, { type: 'mouseup' }];
+  assert.deepEqual(pace(tap, null, 1000, 80), [1000, 1080, 1160]);
+  assert.deepEqual(pace(tap, 500, 1000, 80), [1000, 1080, 1160], 'the last event was long ago');
+});
+
+test('moves and wheel turns go at once, but never ahead of a pending press', () => {
+  const moves = [{ type: 'mousemove' }, { type: 'wheel' }, { type: 'mousemove' }];
+  assert.deepEqual(pace(moves, null, 1000, 80), [1000, 1000, 1000]);
+  assert.deepEqual(pace(moves, 1080, 1010, 80), [1080, 1080, 1080], 'after the press still to come');
+  assert.deepEqual(pace([{ type: 'mouseup' }], 1000, 1010, 80), [1080]);
+});
+
+// --- Téléphones : Blender démarré avec moins de threads ---------------------------
+
+const { launchOptions } = load();
+
+test('on a phone, Blender starts with fewer threads, prepared in advance', () => {
+  const phone = launchOptions(true);
+  assert.deepEqual([...phone.args], ['--threads', '2']);
+  assert.equal(phone.pool, 6);
+});
+
+test('on a computer, Blender starts as it always did', () => {
+  assert.equal(launchOptions(false), null);
+});

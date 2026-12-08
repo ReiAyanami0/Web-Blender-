@@ -19,7 +19,8 @@ function makeSite() {
   writeFileSync(join(dir, 'og_card.png'), 'puter-branded share card');
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'assets/index-C7fpELON.css'), '#stage-card.puter-branded{}');
-  writeFileSync(join(dir, 'assets/index-ik7j_WkV.js'), '/* launcher */');
+  copyFileSync(join(FIX, 'launcher.js'), join(dir, 'assets/index-ik7j_WkV.js'));
+  copyFileSync(join(FIX, 'blender.js'), join(dir, 'blender.js'));
   return dir;
 }
 
@@ -126,4 +127,43 @@ test('a page that matches neither the original nor the adapted markup is rejecte
   const dir = makeSite();
   writeFileSync(join(dir, 'index.html'), '<html><head></head><body></body></html>');
   assert.throws(() => adaptForWeb(dir), /index\.html/);
+});
+
+const launcher = (dir) => readFileSync(join(dir, 'assets/index-ik7j_WkV.js'), 'utf8');
+
+test('the launcher drops the zstd decoder and its copy of blender.wasm once they are used', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const js = launcher(dir);
+  // The decoder's own memory (~240 MB) goes once both files are decompressed.
+  assert.match(js, /RA=FA\(lA\(gA\)\);c=U=void 0;/);
+  assert.match(js, /let\[gA,BA\]=await Promise\.all\(/);
+  // The browser copies the wasm bytes when it compiles them: ours (138 MB) can go at once.
+  assert.match(js, /instantiateWasm:\(I,g\)=>\{const B=BA;return BA=null,WebAssembly\.instantiate\(B,I\)/);
+  assert.doesNotMatch(js, /const\[gA,BA\]/);
+  adaptForWeb(dir);
+  assert.equal(launcher(dir), js, 'adapting twice changes nothing more');
+});
+
+test('a launcher other than the known build is rejected', () => {
+  const dir = makeSite();
+  writeFileSync(join(dir, 'assets/index-ik7j_WkV.js'), '/* another launcher */');
+  assert.throws(() => adaptForWeb(dir), /index-ik7j_WkV\.js/);
+});
+
+const glue = (dir) => readFileSync(join(dir, 'blender.js'), 'utf8');
+
+test('the page may choose how many threads Blender prepares in advance (32 otherwise)', () => {
+  const dir = makeSite();
+  adaptForWeb(dir);
+  const js = glue(dir);
+  assert.match(js, /var pthreadPoolSize = Module\["pthreadPoolSize"\] \|\| 32;/);
+  adaptForWeb(dir);
+  assert.equal(glue(dir), js, 'adapting twice changes nothing more');
+});
+
+test('Emscripten glue other than the known build is rejected', () => {
+  const dir = makeSite();
+  writeFileSync(join(dir, 'blender.js'), '/* another build */');
+  assert.throws(() => adaptForWeb(dir), /blender\.js/);
 });

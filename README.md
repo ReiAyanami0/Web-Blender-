@@ -14,13 +14,14 @@ fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Page
 
 ## Ce qu'il faut pour l'utiliser
 
-- **Un ordinateur** avec un navigateur WebGPU : Chrome ou Edge récent (version 113 ou
-  plus), avec l'accélération matérielle activée. Firefox et Safari ne suffisent pas pour
-  l'instant.
-- **Pas un téléphone ni une tablette** : Blender occupe environ 1,3 Go de mémoire, plus
-  que ce qu'un iPhone ou un iPad accorde à un onglet, qui se ferme alors en plein
-  chargement. Sur ces appareils, la page l'explique avant de télécharger quoi que ce soit
-  et propose un bouton « Essayer quand même ».
+- **Un navigateur WebGPU** : sur ordinateur, Chrome ou Edge récent (version 113 ou plus),
+  avec l'accélération matérielle activée.
+- **Sur téléphone ou tablette**, Blender tourne mais à l'étroit : il faut un appareil
+  récent, car le navigateur ferme l'onglet qui prend trop de mémoire. Avant de télécharger
+  quoi que ce soit, la page le rappelle, montre les gestes tactiles et attend « Lancer
+  Blender ». Elle démarre alors Blender avec moins de threads, pour économiser la mémoire.
+  Si l'onglet se ferme quand même, la page dit à la visite suivante à quelle étape c'est
+  arrivé.
 - **Pas de navigation privée sur iPhone ou iPad** : ces onglets refusent à la page
   l'espace de fichiers (OPFS) où Blender range ses fichiers. La page le vérifie avant de
   télécharger et l'indique ; sans cette vérification, Blender restait bloqué sur
@@ -33,6 +34,16 @@ fonctionne comme une page web ordinaire, hébergeable n'importe où, GitHub Page
 Si le navigateur n'a qu'un rendu WebGPU *logiciel* (pas de GPU disponible), un
 avertissement s'affiche : cochez la case pour lancer quand même. Blender sera alors
 très lent.
+
+**Sur écran tactile**, les gestes sont traduits en souris pour Blender :
+
+| Geste | Dans Blender |
+|---|---|
+| Toucher | clic |
+| Glisser un doigt | glisser au bouton gauche (sélection par cadre, curseurs…) |
+| Glisser deux doigts | bouton du milieu : tourner la vue 3D, faire défiler ailleurs |
+| Pincer ou écarter | molette : zoom |
+| Appui long, ou toucher à deux doigts | clic droit (menu contextuel) |
 
 ## Lancer en local
 
@@ -90,7 +101,7 @@ d'erreur au lieu de produire une page à moitié modifiée.
 | `site/blender.js` | code de liaison Emscripten |
 | `site/assets/index-*.js` | lanceur d'origine : téléchargement, décompression, écran de chargement |
 | `site/wgsl-cache.json` | shaders WebGPU précompilés, pour un démarrage plus rapide |
-| `site/web-bootstrap.js` | **ajouté** : isolation, puis lancement automatique de Blender |
+| `site/web-bootstrap.js` | **ajouté** : isolation, lancement automatique de Blender, gestes tactiles |
 | `site/coi-sw.js` | **ajouté** : service worker qui ajoute les en-têtes COOP/COEP |
 | `tools/extract-swbn.mjs` | extrait un `.swbn` (format CBOR) dans `site/` |
 | `tools/web-patch.mjs` | adapte la page ChromeOS pour le web |
@@ -114,7 +125,14 @@ s'installer, d'où le rechargement unique de la page.
   ses messages en français.
 - `iwa-bootstrap.js`, propre à ChromeOS, est remplacé par `web-bootstrap.js`.
 - Le lien vers le manifeste est relatif, pour fonctionner sous `/<dépôt>/`.
-- Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement.
+- Sur téléphone et tablette, un avertissement s'affiche avant tout téléchargement, et
+  Blender démarre avec 2 threads de calcul et 6 workers préparés d'avance au lieu de 32.
+- Le lanceur d'origine et `blender.js` reçoivent quelques remplacements exacts
+  (`tools/web-patch.mjs`) pour économiser la mémoire : le décompresseur et la copie de
+  `blender.wasm` sont libérés dès qu'ils ne servent plus, et la page peut choisir combien
+  de workers Blender prépare d'avance. Mesuré dans Chromium, Blender affiché : 1 465 Mo
+  avant, 1 309 Mo après ces libérations, 1 050 Mo avec les réglages des téléphones.
+- Les gestes sur écran tactile sont traduits en événements de souris (voir plus haut).
 
 ## Limites connues
 
@@ -126,6 +144,10 @@ s'installer, d'où le rechargement unique de la page.
   Les préférences et fichiers enregistrés restent dans le stockage du navigateur.
 - Si un thread de Blender plante pendant le démarrage, la page affiche l'échec, ouvre le
   journal de démarrage et propose de recharger.
+- Sur téléphone et tablette, le clavier virtuel ne s'ouvre pas : pas de saisie de texte
+  ni de raccourcis clavier. L'interface de Blender, pensée pour la souris, y reste petite.
+- Le fonctionnement sur iPhone et iPad n'a été vérifié qu'en émulation dans Chromium : la
+  mémoire qu'iOS accorde à un onglet dépend de l'appareil.
 
 ## Tests
 

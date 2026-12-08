@@ -26,10 +26,17 @@
  *    survit pas à un refus : le thread qui l'ouvre plante. Les onglets privés sur iPhone
  *    et iPad le refusent. On le demande donc avant de télécharger quoi que ce soit.
  *
- * 0. Téléphones et tablettes. Blender occupe environ 1,3 Go de mémoire : sur iPhone et
- *    iPad (tous les navigateurs y utilisent le moteur de Safari) l'onglet est fermé
- *    avant la fin du chargement. Avant tout téléchargement, on l'explique et on propose
- *    « Essayer quand même » ; le choix est retenu pour la session.
+ * 0. Téléphones et tablettes. Blender y est à l'étroit : beaucoup de mémoire (le navigateur
+ *    ferme l'onglet qui en prend trop), ~60 Mo à télécharger, un petit écran. Avant tout
+ *    téléchargement, on le dit, on montre les gestes (6) et on attend « Lancer Blender » ;
+ *    le choix est retenu pour la session, sauf si l'onglet s'est fermé entre-temps (7).
+ *
+ * 6. Écran tactile. Blender n'écoute que la souris et la molette : les gestes sont
+ *    traduits en événements de souris envoyés au canvas (voir createTouchMouse).
+ *
+ * 7. Onglet fermé par le navigateur. iOS ferme sans prévenir l'onglet qui manque de
+ *    mémoire. La page note l'étape en cours et, à la visite suivante, dit où l'essai
+ *    précédent s'est arrêté.
  *
  * Les fonctions de traduction sont pures et publiées sur window.WebBlender, ce qui
  * permet de les tester sans navigateur.
@@ -143,7 +150,216 @@
     return /\bsent an error!/.test(line);
   }
 
-  root.WebBlender = { translate: translate, stepFor: stepFor, isFatalLog: isFatalLog };
+  // --- 6a. Écran tactile : gestes → souris (logique pure) --------------------------
+  // Blender n'écoute que la souris et la molette. Un doigt qui glisse doit donc devenir un
+  // glisser-déposer au bouton gauche, deux doigts le bouton du milieu (tourner la vue), un
+  // pincement la molette (zoom), un appui long ou une tape à deux doigts le clic droit.
+  var SLOP = 8; // px qu'un doigt peut bouger en restant une « tape »
+  var PINCH_STEP = 40; // px d'écartement des doigts par cran de molette
+  var BUTTONS_HELD = { 0: 1, 1: 4, 2: 2 }; // MouseEvent.button → MouseEvent.buttons
+
+  function centre(points) {
+    var x = 0;
+    var y = 0;
+    for (var i = 0; i < points.length; i++) {
+      x += points[i].x;
+      y += points[i].y;
+    }
+    return { x: Math.round(x / points.length), y: Math.round(y / points.length) };
+  }
+
+  function spread(points) {
+    return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+  }
+
+  /**
+   * Turns touches into the mouse and wheel events Blender understands. Each method takes the
+   * fingers still on the screen ({id, x, y}, page coordinates) and returns the events to send:
+   * {type: 'mousemove' | 'mousedown' | 'mouseup' | 'wheel', x, y, button, buttons, movementX,
+   * movementY, deltaY}.
+   */
+  function createTouchMouse() {
+    // idle → one (doigt posé) → left (glisser) ; one → two (deux doigts) → orbit | pinch ;
+    // spent : geste terminé, on attend que tous les doigts soient levés.
+    var mode = 'idle';
+    var origin = null;
+    var last = null;
+    var held = null; // bouton enfoncé
+    var startSpread = 0;
+    var pinchFrom = 0;
+
+    function mouse(type, p, button) {
+      var buttons = held === null ? 0 : BUTTONS_HELD[held];
+      var event = { type: type, x: p.x, y: p.y, button: button || 0, buttons: buttons, movementX: 0, movementY: 0 };
+      if (type === 'mousemove' && last) {
+        event.movementX = p.x - last.x;
+        event.movementY = p.y - last.y;
+      }
+      last = p;
+      return event;
+    }
+
+    function press(p, button) {
+      var moveTo = mouse('mousemove', p);
+      held = button;
+      return [moveTo, mouse('mousedown', p, button)];
+    }
+
+    function release() {
+      if (held === null) return [];
+      var button = held;
+      var up = mouse('mouseup', last, button);
+      held = null;
+      up.buttons = 0;
+      return [up];
+    }
+
+    function click(p, button) {
+      var events = press(p, button);
+      return events.concat(release());
+    }
+
+    function far(a, b) {
+      return Math.abs(a.x - b.x) > SLOP || Math.abs(a.y - b.y) > SLOP;
+    }
+
+    return {
+      start: function (points) {
+        if (mode === 'idle' && points.length === 1) {
+          mode = 'one';
+          origin = points[0];
+          last = null;
+        } else if ((mode === 'idle' || mode === 'one') && points.length === 2) {
+          mode = 'two';
+          origin = centre(points);
+          startSpread = spread(points);
+          last = null;
+        } else if (mode === 'idle' || mode === 'one' || mode === 'two') {
+          mode = 'spent'; // trois doigts ou plus : rien
+        }
+        return [];
+      },
+
+      move: function (points) {
+        if (mode === 'one' && points.length === 1 && far(points[0], origin)) {
+          mode = 'left';
+          return press(origin, 0).concat(mouse('mousemove', points[0]));
+        }
+        if (mode === 'left') {
+          var finger = points[0];
+          for (var i = 0; i < points.length; i++) if (points[i].id === origin.id) finger = points[i];
+          return [mouse('mousemove', { x: finger.x, y: finger.y })];
+        }
+        if (mode === 'two' && points.length === 2) {
+          var c = centre(points);
+          var grow = Math.abs(spread(points) - startSpread);
+          var slide = Math.max(Math.abs(c.x - origin.x), Math.abs(c.y - origin.y));
+          if (grow <= SLOP && slide <= SLOP) return [];
+          if (grow > slide) {
+            // Le curseur d'abord : Blender zoome sous le curseur.
+            mode = 'pinch';
+            pinchFrom = startSpread;
+            return [mouse('mousemove', c)].concat(this.move(points));
+          } else {
+            mode = 'orbit';
+            return press(origin, 1).concat(mouse('mousemove', c));
+          }
+        }
+        if (mode === 'orbit' && points.length === 2) return [mouse('mousemove', centre(points))];
+        if (mode === 'pinch' && points.length === 2) {
+          var at = centre(points);
+          var events = [];
+          var now = spread(points);
+          while (Math.abs(now - pinchFrom) >= PINCH_STEP) {
+            var apart = now > pinchFrom;
+            pinchFrom += apart ? PINCH_STEP : -PINCH_STEP;
+            // Doigts qui s'écartent : on zoome, comme la molette vers le haut.
+            events.push({ type: 'wheel', x: at.x, y: at.y, deltaY: apart ? -100 : 100 });
+          }
+          return events;
+        }
+        return [];
+      },
+
+      end: function (points) {
+        var events = [];
+        if (mode === 'one' && points.length === 0) events = click(origin, 0);
+        else if (mode === 'two') events = click(origin, 2);
+        else if (mode === 'left' || mode === 'orbit') events = release();
+        mode = points.length === 0 ? 'idle' : 'spent';
+        return events;
+      },
+
+      longPress: function () {
+        if (mode !== 'one') return [];
+        mode = 'spent';
+        return click(origin, 2);
+      },
+
+      cancel: function () {
+        var events = release();
+        mode = 'idle';
+        return events;
+      },
+    };
+  }
+
+  /**
+   * When to send each event (ms, on the clock of `now`), `last` being when the previous one
+   * goes. Blender misses a click whose press and release arrive together: a press or a
+   * release goes at least `gap` after the event before it. Order is always kept.
+   */
+  function pace(events, last, now, gap) {
+    var times = [];
+    for (var i = 0; i < events.length; i++) {
+      var at = last === null ? now : Math.max(now, last);
+      var type = events[i].type;
+      if (last !== null && (type === 'mousedown' || type === 'mouseup')) at = Math.max(at, last + gap);
+      times.push(at);
+      last = at;
+    }
+    return times;
+  }
+
+  // --- 0a. Téléphones : moins de threads ------------------------------------------
+  // Chaque thread de Blender est un Web Worker avec sa propre copie du code de liaison et sa
+  // propre instance de Blender. Mesuré dans Chromium, Blender affiché : 1 309 Mo avec les
+  // 32 workers préparés d'avance, 1 112 Mo avec 8, 1 050 Mo avec en plus « --threads 2 »
+  // (6 threads tournent alors ; un thread de plus reçoit un worker créé à la demande).
+  var PHONE_LAUNCH = { args: ['--threads', '2'], pool: 6 };
+
+  /** Command-line arguments and worker pool for Blender, or null to keep its own. */
+  function launchOptions(phone) {
+    return phone ? PHONE_LAUNCH : null;
+  }
+
+  // --- 7a. Onglet fermé par le navigateur ------------------------------------------
+  var DURING = {
+    download: 'le téléchargement',
+    decompress: 'la décompression',
+    start: 'le démarrage de Blender',
+    running: 'que Blender tournait',
+  };
+
+  /** What to tell a visitor whose last visit ended, without warning, at `step`; else null. */
+  function closedDuring(step) {
+    if (!Object.prototype.hasOwnProperty.call(DURING, step)) return null;
+    return (
+      'Au dernier essai, la page s’est fermée pendant ' +
+      DURING[step] +
+      ' : l’appareil a sans doute manqué de mémoire.'
+    );
+  }
+
+  root.WebBlender = {
+    translate: translate,
+    stepFor: stepFor,
+    isFatalLog: isFatalLog,
+    createTouchMouse: createTouchMouse,
+    pace: pace,
+    launchOptions: launchOptions,
+    closedDuring: closedDuring,
+  };
   if (typeof document === 'undefined') return; // tests sous Node
 
   var script = document.currentScript;
@@ -172,6 +388,44 @@
     return null;
   }
 
+  function local(op, key, value) {
+    try {
+      if (op === 'get') return localStorage.getItem(key);
+      if (op === 'set') localStorage.setItem(key, value);
+      if (op === 'del') localStorage.removeItem(key);
+    } catch (e) {
+      /* stockage indisponible : on fait sans */
+    }
+    return null;
+  }
+
+  // --- 7b. Onglet fermé par le navigateur : où en était-on ? ------------------------
+  // iOS ferme sans prévenir l'onglet qui dépasse sa mémoire : aucun « pagehide ». On note
+  // donc l'étape en cours, effacée quand la page se ferme normalement ou affiche un échec.
+  // Une étape encore notée au chargement suivant dit où l'essai précédent s'est arrêté.
+  var STEP_KEY = 'web-blender:step';
+  var lastClosed = closedDuring(local('get', STEP_KEY));
+  var notedStep = null;
+  local('del', STEP_KEY);
+  if (lastClosed) console.warn('[web-blender] ' + lastClosed);
+
+  // Seulement quand la page est à l'écran : en arrière-plan, iOS ferme aussi les onglets
+  // pour faire de la place à d'autres applications, ce qui n'est pas la faute de Blender.
+  function writeStep() {
+    if (notedStep && document.visibilityState !== 'hidden') local('set', STEP_KEY, notedStep);
+    else local('del', STEP_KEY);
+  }
+  function noteStep(step) {
+    if (step === notedStep) return;
+    notedStep = step;
+    writeStep();
+  }
+  window.addEventListener('pagehide', function () {
+    local('del', STEP_KEY);
+  });
+  window.addEventListener('pageshow', writeStep);
+  document.addEventListener('visibilitychange', writeStep);
+
   function whenDomReady(fn) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', fn, { once: true });
@@ -198,6 +452,7 @@
 
   function fail(message, check) {
     console.error('[web-blender] ' + message);
+    noteStep(null);
     whenDomReady(function () {
       setText(byId('splash-status'), 'Échec du démarrage : ' + message);
       setText(byId('progress-phase'), 'Erreur');
@@ -225,6 +480,11 @@
     var launching = !!card && card.getAttribute('data-phase') === 'console';
     var step = launching ? 'start' : stepFor(phase ? phase.textContent : '');
     if (phase) setText(phase, translate('phase', phase.textContent));
+    var splash = byId('splash');
+    var failed = crashed || (!!status && /^Échec du démarrage/.test(status.textContent));
+    if (failed) noteStep(null);
+    else if (splash && splash.classList.contains('done')) noteStep('running');
+    else if (step) noteStep(step);
     if (step && !crashed) {
       var at = STEPS.indexOf(step);
       var items = document.querySelectorAll('.steps li[data-step]');
@@ -291,7 +551,8 @@
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['data-phase', 'hidden'],
+      // class : #splash reçoit « done » quand Blender a dessiné son interface.
+      attributeFilter: ['data-phase', 'hidden', 'class'],
     });
     syncInterface();
   }
@@ -372,9 +633,14 @@
       var btn = byId('start-btn');
       // Le lanceur n'attache onclick qu'une fois Blender téléchargé et décompressé.
       if (!btn || typeof btn.onclick !== 'function' || btn.disabled) return;
+      var options = launchOptions(onPhone);
+      // Lu par le lanceur au clic : il l'ajoute à la ligne de commande de Blender.
+      if (options) window.__BARGS = options.args.slice();
       btn.click();
       // Le lanceur définit window.Module de façon synchrone avant d'injecter blender.js.
       if (typeof window.Module === 'undefined') return;
+      // Lu par blender.js quand il se charge, juste après (voir tools/web-patch.mjs).
+      if (options) window.Module.pthreadPoolSize = options.pool;
       launched = true;
       stop();
       setTimeout(focusCanvas, 500);
@@ -459,6 +725,93 @@
       });
   }
 
+  // --- 6b. Écran tactile : branchement sur le canvas -------------------------------
+  var LONG_PRESS_MS = 500;
+  var PRESS_GAP_MS = 80; // voir pace()
+
+  function sendToBlender(canvas, a) {
+    var init = { bubbles: true, cancelable: true, view: window, clientX: a.x, clientY: a.y, screenX: a.x, screenY: a.y };
+    var event;
+    if (a.type === 'wheel') {
+      init.deltaY = a.deltaY;
+      init.deltaMode = 0;
+      event = new WheelEvent('wheel', init);
+    } else {
+      init.button = a.button;
+      init.buttons = a.buttons;
+      init.movementX = a.movementX;
+      init.movementY = a.movementY;
+      event = new MouseEvent(a.type, init);
+    }
+    canvas.dispatchEvent(event);
+  }
+
+  function enableTouch() {
+    var canvas = byId('canvas');
+    if (!canvas) return;
+    var gestures = createTouchMouse();
+    var timer = null;
+    var lastSent = null;
+
+    function fingers(list) {
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        out.push({ id: list[i].identifier, x: Math.round(list[i].clientX), y: Math.round(list[i].clientY) });
+      }
+      return out;
+    }
+    function send(events) {
+      var now = performance.now();
+      var times = pace(events, lastSent, now, PRESS_GAP_MS);
+      events.forEach(function (event, i) {
+        if (times[i] <= now) sendToBlender(canvas, event);
+        else setTimeout(sendToBlender, times[i] - now, canvas, event);
+      });
+      if (times.length) lastSent = times[times.length - 1];
+    }
+    function stopTimer() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    }
+    // preventDefault : ni défilement, ni zoom de la page, ni les clics de souris que le
+    // navigateur simule après une tape (Blender les recevrait en double).
+    function on(type, handler) {
+      canvas.addEventListener(
+        type,
+        function (e) {
+          e.preventDefault();
+          handler(e);
+        },
+        { passive: false },
+      );
+    }
+
+    on('touchstart', function (e) {
+      canvas.focus({ preventScroll: true });
+      stopTimer();
+      send(gestures.start(fingers(e.touches)));
+      if (e.touches.length === 1) {
+        timer = setTimeout(function () {
+          timer = null;
+          send(gestures.longPress());
+        }, LONG_PRESS_MS);
+      }
+    });
+    on('touchmove', function (e) {
+      var events = gestures.move(fingers(e.touches));
+      if (events.length) stopTimer();
+      send(events);
+    });
+    on('touchend', function (e) {
+      stopTimer();
+      send(gestures.end(fingers(e.touches)));
+    });
+    on('touchcancel', function () {
+      stopTimer();
+      send(gestures.cancel());
+    });
+  }
+
   // --- 0. Téléphones et tablettes -------------------------------------------------
   function isPhoneOrTablet() {
     var ua = navigator.userAgent || '';
@@ -474,25 +827,27 @@
       var text = byId('gpu-warning-text');
       var btn = byId('start-btn');
       var status = byId('splash-status');
+      var help = byId('touch-help');
       if (!card || !warning || !text || !btn) return proceed();
       text.textContent =
-        "Blender a besoin d'un ordinateur. Sur un téléphone ou une tablette, il demande plus " +
-        "de mémoire (environ 1,3 Go) que le navigateur n'en accorde à une page : l'onglet " +
-        'risque de se fermer avant la fin du chargement, qui pèse aussi environ 60 Mo. ' +
-        'Ouvrez plutôt cette page dans Chrome ou Edge sur un ordinateur.';
+        (lastClosed ? lastClosed + ' Fermez les autres onglets et applications, puis réessayez. ' : '') +
+        'Blender tourne sur un téléphone ou une tablette récents, mais il y est à l’étroit : il ' +
+        'demande beaucoup de mémoire (sur un appareil ancien, l’onglet peut se fermer), environ ' +
+        '60 Mo à télécharger (le Wi-Fi est préférable), et se manie mieux à l’horizontale.';
       warning.hidden = false;
+      if (help) help.hidden = false;
       // Rien ne se charge : la carte ne montre ni étapes ni progression (voir launcher.css).
       card.setAttribute('data-notice', 'phone');
-      setText(status, 'Appareil mobile détecté : rien n’a été téléchargé.');
-      btn.textContent = 'Essayer quand même';
+      setText(status, 'Appareil mobile : rien n’a encore été téléchargé.');
+      btn.textContent = 'Lancer Blender';
       btn.disabled = false;
       btn.onclick = function () {
         // Le lanceur posera son propre onclick quand Blender sera prêt : c'est ce que
         // le lancement automatique attend, il ne faut donc pas laisser celui-ci.
         btn.onclick = null;
-        btn.textContent = 'Lancer Blender';
         btn.disabled = true;
         warning.hidden = true;
+        if (help) help.hidden = true;
         card.removeAttribute('data-notice');
         setText(status, 'Préparation…');
         session('set', PHONE_OK_KEY, '1');
@@ -504,6 +859,7 @@
   var onPhone = isPhoneOrTablet();
   whenDomReady(function () {
     watchInterface();
+    enableTouch();
     probeGpu();
     probeStorage().then(function (problem) {
       if (problem) setCheck(NO_STORAGE[0], 'bad', NO_STORAGE[1]);
@@ -513,7 +869,9 @@
     else setCheck('check-device', 'ok', 'Ordinateur');
   });
 
-  if (onPhone && !session('get', PHONE_OK_KEY)) {
+  // Après un onglet fermé faute de mémoire, on prévient de nouveau, même si l'on avait déjà
+  // choisi de lancer Blender : sinon la page recommencerait aussitôt, et se refermerait.
+  if (onPhone && (!session('get', PHONE_OK_KEY) || lastClosed)) {
     askOnPhone(isolateThenStart);
   } else {
     isolateThenStart();

@@ -2,11 +2,14 @@
 // web page that works on any static host, GitHub Pages included.
 //
 // The page is replaced by the launch page in tools/web/ (index.html, launcher.css),
-// wired to the launcher script of the original page, which is kept as is.
+// wired to the launcher script of the original page. That script and the Emscripten glue
+// (blender.js) get a few exact replacements so that Blender needs less memory, which
+// phones are short of (LAUNCHER_PATCHES, GLUE_PATCHES).
 //
 // Every change is idempotent: running it on an already adapted site changes nothing.
-// A page in which no launcher script can be found is rejected, so a future upstream
-// bundle with a different index.html gets noticed instead of being half-adapted.
+// A page in which no launcher script can be found, or a script without the exact code to
+// replace, is rejected, so a future upstream bundle gets noticed instead of being
+// half-adapted.
 import { readFileSync, writeFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +44,45 @@ function adaptIndex(dir) {
   }
   const template = readFileSync(join(WEB_FILES, 'index.html'), 'utf8');
   writeFileSync(file, template.replace('{{APP_ENTRY}}', entry));
+  return entry;
+}
+
+/**
+ * Memory the launcher holds for nothing, which matters on phones (the tab is closed
+ * beyond about 1.3 GB). Each pair is [original, replacement] in the minified launcher:
+ * - its zstd decoder keeps its own wasm memory (input + output, ~240 MB) for the whole
+ *   session: drop the decoder once both files are decompressed;
+ * - the decompressed blender.wasm (138 MB) stays referenced after Blender is compiled,
+ *   although the browser copies the bytes it compiles: drop ours as soon as it is handed over.
+ */
+const LAUNCHER_PATCHES = [
+  ['const[gA,BA]=await Promise.all(', 'let[gA,BA]=await Promise.all('],
+  ['RA=FA(lA(gA));', 'RA=FA(lA(gA));c=U=void 0;'],
+  [
+    'instantiateWasm:(I,g)=>(WebAssembly.instantiate(BA,I).then(B=>g(B.instance,B.module)),{})',
+    'instantiateWasm:(I,g)=>{const B=BA;return BA=null,WebAssembly.instantiate(B,I).then(Q=>g(Q.instance,Q.module)),{}}',
+  ],
+];
+
+/**
+ * The Emscripten glue starts 32 Web Workers for Blender's threads before Blender even
+ * runs, each with its own copy of the glue and its own instance of Blender. Let the page
+ * choose fewer (Module.pthreadPoolSize): Blender's main loop runs in a thread of its own
+ * (PROXY_TO_PTHREAD), so a thread started once the pool is empty gets a new worker.
+ */
+const GLUE_PATCHES = [['var pthreadPoolSize = 32;', 'var pthreadPoolSize = Module["pthreadPoolSize"] || 32;']];
+
+/** Applies [original, replacement] pairs to `file`, each original found exactly once. */
+function patchFile(file, patches) {
+  let js = readFileSync(file, 'utf8');
+  for (const [original, replacement] of patches) {
+    if (js.includes(replacement)) continue; // already adapted
+    if (js.split(original).length !== 2) {
+      throw new Error(`${file}: unexpected build, cannot find "${original}" exactly once`);
+    }
+    js = js.replace(original, replacement);
+  }
+  writeFileSync(file, js);
 }
 
 function adaptManifest(dir) {
@@ -65,7 +107,8 @@ function adaptManifest(dir) {
 
 /** Adapts the extracted site in `dir` for the open web (see the header comment). */
 export function adaptForWeb(dir) {
-  adaptIndex(dir);
+  patchFile(join(dir, adaptIndex(dir)), LAUNCHER_PATCHES);
+  patchFile(join(dir, 'blender.js'), GLUE_PATCHES);
   adaptManifest(dir);
   for (const name of ['web-bootstrap.js', 'coi-sw.js', 'launcher.css']) {
     copyFileSync(join(WEB_FILES, name), join(dir, name));

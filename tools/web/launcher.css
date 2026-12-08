@@ -301,8 +301,18 @@ body {
 }
 
 .notice[hidden],
-.ack[hidden] {
+.ack[hidden],
+.touch-help[hidden] {
   display: none;
+}
+
+.touch-help {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.touch-help b {
+  color: var(--text);
 }
 
 .notice p {

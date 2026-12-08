@@ -13,8 +13,9 @@
 // une IP autre que localhost, donc sans service worker possible), la page affiche une
 // erreur lisible au lieu de rester bloquée.
 //
-// Vérifie aussi qu'un téléphone reçoit un avertissement avant tout téléchargement, avec
-// un bouton « Essayer quand même » qui lance bien Blender ; qu'un navigateur qui refuse
+// Vérifie aussi que les gestes tactiles atteignent Blender ; qu'un téléphone reçoit un
+// avertissement avant tout téléchargement, avec les gestes et un bouton « Lancer Blender »,
+// et qu'après un onglet fermé faute de mémoire la page dit à quelle étape ; qu'un navigateur qui refuse
 // le stockage de fichiers (onglet privé sur iPhone) est arrêté avant le téléchargement ;
 // et qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
 // sans fin.
@@ -58,7 +59,8 @@ async function launchBrowser() {
 
 /** Scenario 1: the page isolates itself through the service worker, then Blender draws its UI. */
 async function checkBoot(browser, url, screenshot) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  // A computer with a touch screen: touch gestures must reach Blender as mouse events.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
   const page = await context.newPage();
   let navigations = 0;
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navigations++; });
@@ -100,6 +102,8 @@ async function checkBoot(browser, url, screenshot) {
   const seconds = Math.round((Date.now() - started) / 1000);
   if (state.drawn) await new Promise((r) => setTimeout(r, 8000)); // let the UI settle
   if (screenshot) await page.screenshot({ path: screenshot });
+  const step = await page.evaluate(() => localStorage.getItem('web-blender:step')).catch(() => null);
+  const touch = state.drawn ? await checkTouch(context, page) : [];
   await context.close();
 
   const problems = [];
@@ -115,14 +119,59 @@ async function checkBoot(browser, url, screenshot) {
     problems.push(`browser checks wrong: ${state.checks}`);
   }
   if (state.otherRepo) problems.push('the page mentions another repository');
+  if (state.drawn && step !== 'running') problems.push(`the page notes step "${step}" while Blender runs`);
+  problems.push(...touch);
   console.log(`boot: isolated=${state.isolated} drawn=${state.drawn} loads=${navigations} time=${seconds}s`);
   console.log(`boot: status="${state.status}" steps="${state.steps}" checks="${state.checks}"`);
   return problems;
 }
 
 /**
- * Scenario 2: on a phone, Blender (~1.3 GB of memory) would get the tab killed. The page
- * must say so before downloading anything, and still let the visitor try anyway.
+ * Touch gestures, on the running Blender: a two-finger slide turns the 3D view, a tap on
+ * "File" opens its menu. Compared on screenshots, after checking that the view is still
+ * when nothing touches it.
+ */
+async function checkTouch(context, page) {
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, points) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await pause(60); await touch('touchEnd', []); };
+  const view = { x: 340, y: 120, width: 600, height: 500 };
+  const menu = { x: 0, y: 22, width: 140, height: 220 };
+
+  await tap(640, 792); // the status bar: closes Blender's splash screen, which covers the view
+  await pause(4000);
+  const still = await page.screenshot({ clip: view });
+  await pause(3000);
+  const problems = [];
+  if (!still.equals(await page.screenshot({ clip: view }))) {
+    return ['touch: the 3D view changes on its own, the gestures cannot be checked'];
+  }
+  await touch('touchStart', [[600, 400], [700, 400]]);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [[600 + i * 15, 400], [700 + i * 15, 400]]);
+    await pause(30);
+  }
+  await touch('touchEnd', []);
+  await pause(5000);
+  const turned = !still.equals(await page.screenshot({ clip: view }));
+  if (!turned) problems.push('touch: a two-finger slide did not turn the 3D view');
+
+  const before = await page.screenshot({ clip: menu });
+  await tap(40, 12);
+  await pause(4000);
+  const opened = !before.equals(await page.screenshot({ clip: menu }));
+  if (!opened) problems.push('touch: a tap on "File" did not open its menu');
+  console.log(`touch: view turned=${turned} menu opened=${opened}`);
+  return problems;
+}
+
+/**
+ * Scenario 2: on a phone, Blender is short of room (memory, a 60 MB download, a small
+ * screen). The page must say so before downloading anything, show the touch gestures, and
+ * start Blender at the visitor's word. After a tab the phone closed (out of memory), the
+ * next visit says during which step it happened.
  */
 async function checkPhone(browser, url) {
   const context = await browser.newContext({ ...devices['iPhone 13'] });
@@ -134,6 +183,7 @@ async function checkPhone(browser, url) {
   const shown = await page.evaluate(() => ({
     warning: !document.getElementById('gpu-warning').hidden,
     text: document.getElementById('gpu-warning-text').textContent,
+    gestures: !document.getElementById('touch-help').hidden,
     button: document.getElementById('start-btn').textContent,
     navHeight: Math.round(document.querySelector('.top-nav').getBoundingClientRect().height),
     device: document.getElementById('check-device').dataset.state,
@@ -141,20 +191,72 @@ async function checkPhone(browser, url) {
   }));
   const problems = [];
   if (shown.navHeight > 80) problems.push(`phone: the top bar wraps onto several lines (${shown.navHeight}px tall)`);
-  if (!shown.warning || !/ordinateur/.test(shown.text)) problems.push(`phone: no clear notice (${JSON.stringify(shown)})`);
+  if (!shown.warning || !/téléphone ou une tablette/.test(shown.text) || /dernier essai/.test(shown.text)) {
+    problems.push(`phone: no clear notice (${JSON.stringify(shown)})`);
+  }
+  if (!shown.gestures) problems.push('phone: the touch gestures are not shown');
   if (heavy.length) problems.push('phone: downloads started before any choice: ' + heavy.join(', '));
   if (shown.progressShown) problems.push('phone: the launch steps show although nothing is loading');
   if (shown.device !== 'warn') problems.push(`phone: the device check is "${shown.device}", not a warning`);
-  if (shown.button === 'Essayer quand même') {
+  let boot = {};
+  if (shown.button === 'Lancer Blender') {
     await page.click('#start-btn');
     const started = Date.now();
     while (!heavy.length && Date.now() - started < 30000) await new Promise((r) => setTimeout(r, 500));
-    if (!heavy.length) problems.push('phone: "Essayer quand même" did not start the download');
+    if (!heavy.length) problems.push('phone: "Lancer Blender" did not start the download');
+    // Then Blender itself, started with fewer threads (memory).
+    while (heavy.length && Date.now() - started < BOOT_TIMEOUT_MS) {
+      boot = await page.evaluate(() => {
+        const ack = document.getElementById('gpu-ack');
+        if (ack && !document.getElementById('gpu-ack-row').hidden && !ack.checked) {
+          ack.checked = true;
+          ack.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return {
+          drawn: !!(window.__BGUI__ && window.__BGUI__.window),
+          status: document.getElementById('splash-status').textContent,
+          args: window.Module ? window.Module.arguments.join(' ') : '',
+          pool: window.Module ? window.Module.pthreadPoolSize : undefined,
+          workers: typeof PThread !== 'undefined' ? PThread.nextWorkerID - 1 : 0,
+        };
+      }).catch(() => boot); // the one-time reload destroys the execution context
+      if (boot.drawn || /Échec du démarrage/.test(boot.status || '')) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (!boot.drawn) problems.push(`phone: Blender drew nothing (status: "${boot.status}")`);
+    if (!/--threads 2$/.test(boot.args || '')) problems.push(`phone: Blender started with "${boot.args}"`);
+    if (boot.pool !== 6 || !(boot.workers >= 6 && boot.workers <= 8)) {
+      problems.push(`phone: ${boot.workers} workers for a pool of ${boot.pool}, not about 6`);
+    }
   } else {
-    problems.push(`phone: no "Essayer quand même" button (got "${shown.button}")`);
+    problems.push(`phone: no "Lancer Blender" button (got "${shown.button}")`);
   }
   await context.close();
-  console.log(`phone: notice=${shown.warning} downloads-after-choice=${heavy.length > 0}`);
+  console.log(`phone: notice=${shown.warning} downloads-after-choice=${heavy.length > 0} drawn=${boot.drawn} ` +
+    `args="${boot.args}" workers=${boot.workers}`);
+
+  // The phone closed the tab while Blender was being decompressed: no "pagehide" then,
+  // so the step noted by the page is still there at the next visit.
+  const again = await browser.newContext({ ...devices['iPhone 13'] });
+  await again.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      sessionStorage.setItem('web-blender:phone-ok', '1'); // Blender had been launched
+      localStorage.setItem('web-blender:step', 'decompress');
+    }
+  });
+  const page2 = await again.newPage();
+  await page2.goto(url, { waitUntil: 'load' });
+  await new Promise((r) => setTimeout(r, 3000));
+  const note = await page2.evaluate(() => ({
+    shown: !document.getElementById('gpu-warning').hidden,
+    text: document.getElementById('gpu-warning-text').textContent,
+  }));
+  await again.close();
+  console.log(`phone after a closed tab: "${note.text.slice(0, 80)}…"`);
+  if (!note.shown || !/^Au dernier essai, la page s’est fermée pendant la décompression/.test(note.text)) {
+    problems.push(`phone: a tab closed during decompression is not explained (${JSON.stringify(note)})`);
+  }
   return problems;
 }
 
