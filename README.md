@@ -195,6 +195,10 @@ response. On the first visit it must install first, hence the single reload of t
   keyboard shortcuts. Blender's interface, designed for a mouse, stays small there.
 - On iPhone and iPad, it has only been checked in emulation in Chromium: the memory iOS
   gives a tab depends on the device.
+- The iOS app is checked in an iPhone simulator on GitHub's Macs: the page is
+  cross-origin isolated, its storage works, and it offers WebGPU. These Macs have no
+  graphics card, though, so Blender drawing in the app has not been seen yet: only a real
+  device can show it.
 
 ## Tests
 
