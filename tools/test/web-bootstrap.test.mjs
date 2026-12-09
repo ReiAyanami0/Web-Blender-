@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'web-bootstrap.js');
 
@@ -212,6 +213,68 @@ test('on a phone, a file saved in Material Preview or Rendered opens in Solid vi
 
 test('on a computer, Blender starts as it always did', () => {
   assert.equal(launchOptions(false), null);
+  assert.equal(launchOptions(false, false), null);
+});
+
+// --- WebGPU sans les formats de texture d'EEVEE ------------------------------------
+
+const { lacksEeveeFormats } = load();
+
+test('a WebGPU without the texture formats of tiers 1 and 2 cannot run EEVEE', () => {
+  // EEVEE writes rg16unorm, rg11b10ufloat... (tier 1) and reads and writes rgba16float
+  // (tier 2) in its shaders: without them, Material Preview froze the whole page.
+  const both = new Set(['float32-filterable', 'texture-formats-tier1', 'texture-formats-tier2']);
+  assert.equal(lacksEeveeFormats(both), false);
+  assert.equal(lacksEeveeFormats(new Set(['texture-formats-tier1'])), true);
+  assert.equal(lacksEeveeFormats(new Set(['float32-filterable'])), true, 'software WebGPU');
+});
+
+const limitedScript = (options) => {
+  const args = [...options.args];
+  return args[args.lastIndexOf('--python-expr') + 1];
+};
+
+test('where EEVEE cannot run, Blender starts with Workbench and leaves Material Preview', () => {
+  const options = launchOptions(false, true);
+  assert.equal(options.pool, undefined, 'the worker pool stays as Blender sets it');
+  assert.deepEqual([...options.args].slice(0, 1), ['--python-expr']);
+  const py = limitedScript(options);
+  assert.match(py, /for scene in bpy\.data\.scenes:/);
+  assert.match(py, /scene\.render\.engine = 'BLENDER_WORKBENCH'/);
+  assert.match(py, /space\.shading\.type == 'MATERIAL'/);
+  assert.match(py, /bpy\.data\.screens/, 'every workspace, the Shading one included');
+  assert.match(py, /@persistent/);
+  assert.match(py, /bpy\.app\.handlers\.load_post\.append\(/, 'and in every file opened');
+});
+
+test('where EEVEE cannot run, choosing it by hand is turned back, and the reason shown', () => {
+  const py = limitedScript(launchOptions(false, true));
+  assert.match(py, /\(bpy\.types\.RenderSettings, 'engine'\)/);
+  assert.match(py, /\(bpy\.types\.View3DShading, 'type'\)/);
+  assert.match(py, /bpy\.msgbus\.subscribe_rna\(/);
+  assert.match(py, /popup_menu\(/);
+  assert.match(py, /Chrome or Edge 142/);
+});
+
+test('on a phone where EEVEE cannot run, Blender gets both', () => {
+  const options = launchOptions(true, true);
+  const args = [...options.args];
+  assert.deepEqual(args.slice(0, 3), ['--threads', '2', '--python-expr']);
+  assert.equal(args.filter((a) => a === '--python-expr').length, 2);
+  assert.equal(options.pool, 6);
+});
+
+const python = spawnSync('python3', ['--version']).status === 0;
+
+test('the Python that Blender runs at start compiles', { skip: !python && 'no python3' }, () => {
+  for (const [phone, limited] of [[true, false], [false, true], [true, true]]) {
+    const args = [...launchOptions(phone, limited).args];
+    args.forEach((arg, i) => {
+      if (args[i - 1] !== '--python-expr') return;
+      const check = spawnSync('python3', ['-c', 'import sys; compile(sys.stdin.read(), "expr", "exec")'], { input: arg });
+      assert.equal(check.status, 0, check.stderr.toString());
+    });
+  }
 });
 
 // --- Fichiers choisis sur l'appareil (pas de sélecteur de dossier) ------------------
