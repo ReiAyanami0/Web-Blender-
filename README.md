@@ -86,40 +86,6 @@ For a copy of this repository elsewhere: **Settings → Pages → "Deploy from a
 branch `gh-pages`, folder `/ (root)`. Any other static file host works too: just publish
 the contents of `site/`.
 
-## iPhone and iPad app
-
-**Download: [`WebBlender.ipa`](https://github.com/ReiAyanami0/Web-Blender-/releases/tag/ios-app)**
-
-The same Blender as an app. The whole site is inside it, so nothing is downloaded when it
-starts. It needs **iOS 26 or later** (Blender draws with WebGPU) and a recent device.
-
-The `.ipa` is **not signed**: iOS only installs an app signed for the device, so you sign
-it while installing it, with one of:
-
-- **[Sideloadly](https://sideloadly.io)** (Windows or Mac): drag the `.ipa` in, sign in
-  with your Apple ID, plug in the phone, press Start. With a free Apple ID the app works
-  for 7 days; then install it again.
-- **[AltStore](https://altstore.io)**: the same idea, and it renews the app every 7 days.
-- **A paid Apple Developer account**: the app lasts a year.
-
-Then, on the device: **Settings → General → VPN & Device Management**, trust your Apple ID,
-and turn on **Developer Mode** if iOS asks.
-
-How it works: the app (`ios/`) is a full-screen web view. A small web server inside the app
-(`ios/LocalServer/`) serves the site on `http://127.0.0.1`, with the cross-origin isolation
-headers, so Blender gets its threads without the service worker. **File → Save** asks where
-to put the file in the Files app; links to the web open in Safari.
-
-The **"Build the iOS app"** workflow (`.github/workflows/ios.yml`) builds it on GitHub's Mac
-machines whenever `ios/` or `site/` changes: it tests the server, builds the `.ipa`, starts
-the app in an iPhone simulator (`ios/simulator-check.sh`), then posts the `.ipa` on the
-`ios-app` release. To build it on a Mac yourself:
-
-```bash
-brew install xcodegen
-cd ios && xcodegen generate && open WebBlender.xcodeproj
-```
-
 ## Updating Blender
 
 When HeyPuter publishes a new `.swbn`:
@@ -210,10 +176,6 @@ response. On the first visit it must install first, hence the single reload of t
   keyboard shortcuts. Blender's interface, designed for a mouse, stays small there.
 - On iPhone and iPad, it has only been checked in emulation in Chromium: the memory iOS
   gives a tab depends on the device.
-- The iOS app is checked in an iPhone simulator on GitHub's Macs: the page is
-  cross-origin isolated, its storage works, and it offers WebGPU. These Macs have no
-  graphics card, though, so Blender drawing in the app has not been seen yet: only a real
-  device can show it.
 
 ## Tests
 
@@ -224,11 +186,7 @@ npm test
 They cover extracting the package, adapting the page (including applying the changes
 twice), freeing graphics memory, the local server and publishing to `gh-pages`.
 `tools/check-boot.cjs` also checks that Blender really starts in Chromium (see the header
-of the file). The app's web server has its own tests, run on a Mac:
-
-```bash
-swift test --package-path ios/LocalServer
-```
+of the file).
 
 ## Credits and license
 
