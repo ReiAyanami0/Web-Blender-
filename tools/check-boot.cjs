@@ -155,21 +155,28 @@ async function checkWorkbenchOnly(page, logs) {
   if (!/no EEVEE/.test(label)) problems.push(`workbench: the WebGPU check says "${label}"`);
   if (!said('web-blender: limited GPU')) problems.push('workbench: Blender did not start in Workbench');
 
-  await page.mouse.click(640, 792); // the status bar: closes the splash screen
+  // As a mouse does: Blender takes a click on a tab for its own only once the pointer has
+  // moved over it (a click that arrives with the first move is lost after a workspace change).
+  const click = async (x, y) => {
+    await page.mouse.move(x, y, { steps: 5 });
+    await pause(300);
+    await page.mouse.click(x, y, { delay: 100 });
+  };
+  await click(640, 792); // the status bar: closes the splash screen
   await pause(3000);
-  await page.mouse.click(655, 12); // the Shading workspace: Material Preview in the factory file
+  await click(655, 12); // the Shading workspace: Material Preview in the factory file
   await pause(10000);
-  await page.mouse.click(287, 12); // back to Layout
+  await click(287, 12); // back to Layout
   await pause(4000);
-  await page.mouse.click(1068, 244); // Render properties
+  await click(1068, 244); // Render properties
   await pause(2000);
-  await page.mouse.click(1190, 245); // Render Engine
+  await click(1190, 245); // Render Engine
   await pause(2000);
-  await page.mouse.click(1177, 268); // EEVEE
+  await click(1177, 268); // EEVEE
   await pause(5000);
   const turnedBack = said('EEVEE is not available, back to Workbench');
   if (!turnedBack) problems.push('workbench: EEVEE picked by hand was not turned back');
-  await page.mouse.click(1012, 38); // Rendered view (Material Preview is hidden with Workbench)
+  await click(1012, 38); // Rendered view (Material Preview is hidden with Workbench)
   await pause(8000);
   console.log(`workbench: check="${label}" turned back=${turnedBack}`);
   return problems; // checkTouch then shows that Blender still answers
