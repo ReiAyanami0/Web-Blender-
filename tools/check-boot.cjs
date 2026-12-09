@@ -13,8 +13,11 @@
 // une IP autre que localhost, donc sans service worker possible), la page affiche une
 // erreur lisible au lieu de rester bloquée.
 //
-// Vérifie aussi que les gestes tactiles atteignent Blender ; qu'un téléphone reçoit un
-// avertissement avant tout téléchargement, avec les gestes et un bouton « Launch Blender »,
+// Vérifie aussi qu'avec un WebGPU sans les formats de texture d'EEVEE (le WebGPU logiciel
+// ici), Blender démarre en Workbench, revient à Workbench si l'on choisit EEVEE, et ne se
+// fige ni dans l'espace Shading ni en vue Rendered ; que les gestes tactiles atteignent
+// Blender ; qu'un téléphone reçoit un avertissement avant tout téléchargement, avec les
+// gestes et un bouton « Launch Blender »,
 // et qu'après un onglet fermé faute de mémoire la page dit à quelle étape ; qu'un navigateur qui refuse
 // le stockage de fichiers (onglet privé sur iPhone) est arrêté avant le téléchargement ;
 // qu'un thread de Blender qui plante au démarrage affiche un échec, pas une attente
@@ -67,6 +70,8 @@ async function checkBoot(browser, url, screenshot) {
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navigations++; });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  const logs = [];
+  page.on('console', (m) => logs.push(m.text()));
 
   await page.goto(url, { waitUntil: 'load' });
   const started = Date.now();
@@ -104,6 +109,7 @@ async function checkBoot(browser, url, screenshot) {
   if (state.drawn) await new Promise((r) => setTimeout(r, 8000)); // let the UI settle
   if (screenshot) await page.screenshot({ path: screenshot });
   const step = await page.evaluate(() => localStorage.getItem('web-blender:step')).catch(() => null);
+  const workbench = state.drawn ? await checkWorkbenchOnly(page, logs) : [];
   const touch = state.drawn ? await checkTouch(context, page) : [];
   await context.close();
 
@@ -121,10 +127,52 @@ async function checkBoot(browser, url, screenshot) {
   }
   if (state.otherRepo) problems.push('the page mentions another repository');
   if (state.drawn && step !== 'running') problems.push(`the page notes step "${step}" while Blender runs`);
-  problems.push(...touch);
+  problems.push(...workbench, ...touch);
   console.log(`boot: isolated=${state.isolated} drawn=${state.drawn} loads=${navigations} time=${seconds}s`);
   console.log(`boot: status="${state.status}" steps="${state.steps}" checks="${state.checks}"`);
   return problems;
+}
+
+/**
+ * A WebGPU without the texture formats EEVEE needs (software WebGPU here): EEVEE froze the
+ * whole page in Material Preview. Blender must start with Workbench, turn EEVEE back when
+ * it is picked by hand, and keep drawing in the Shading workspace and in Rendered view.
+ * Clicks at the places of Blender's factory layout, in a 1280×800 page.
+ */
+async function checkWorkbenchOnly(page, logs) {
+  const limited = await page.evaluate(async () => {
+    const adapter = await navigator.gpu.requestAdapter();
+    return !(adapter.features.has('texture-formats-tier1') && adapter.features.has('texture-formats-tier2'));
+  });
+  if (!limited) {
+    console.log('workbench: this WebGPU can run EEVEE, nothing to check');
+    return [];
+  }
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const said = (text) => logs.some((line) => line.includes(text));
+  const problems = [];
+  const label = await page.evaluate(() => document.getElementById('check-webgpu').textContent);
+  if (!/no EEVEE/.test(label)) problems.push(`workbench: the WebGPU check says "${label}"`);
+  if (!said('web-blender: limited GPU')) problems.push('workbench: Blender did not start in Workbench');
+
+  await page.mouse.click(640, 792); // the status bar: closes the splash screen
+  await pause(3000);
+  await page.mouse.click(655, 12); // the Shading workspace: Material Preview in the factory file
+  await pause(10000);
+  await page.mouse.click(287, 12); // back to Layout
+  await pause(4000);
+  await page.mouse.click(1068, 244); // Render properties
+  await pause(2000);
+  await page.mouse.click(1190, 245); // Render Engine
+  await pause(2000);
+  await page.mouse.click(1177, 268); // EEVEE
+  await pause(5000);
+  const turnedBack = said('EEVEE is not available, back to Workbench');
+  if (!turnedBack) problems.push('workbench: EEVEE picked by hand was not turned back');
+  await page.mouse.click(1012, 38); // Rendered view (Material Preview is hidden with Workbench)
+  await pause(8000);
+  console.log(`workbench: check="${label}" turned back=${turnedBack}`);
+  return problems; // checkTouch then shows that Blender still answers
 }
 
 /**
