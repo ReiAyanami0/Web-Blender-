@@ -394,19 +394,9 @@
   }
 
   // --- 0b. Téléphones : l'avertissement ------------------------------------------
-  // Dans l'application iPhone et iPad (ios/), le site est déjà dans l'application : rien à
-  // télécharger, et c'est l'application, pas un onglet, qui se ferme faute de mémoire.
 
-  /** The notice shown on a phone before Blender starts: in the iOS app when `inApp`. */
-  function phoneNotice(inApp) {
-    if (inApp) {
-      return {
-        text:
-          'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
-          'memory (on an older device, the app may close), and it is easier to use in landscape.',
-        status: 'Blender has not started yet.',
-      };
-    }
+  /** The notice shown on a phone before Blender starts. */
+  function phoneNotice() {
     return {
       text:
         'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
@@ -980,7 +970,7 @@
       var status = byId('splash-status');
       var help = byId('touch-help');
       if (!card || !warning || !text || !btn) return proceed();
-      var notice = phoneNotice(root.webBlenderApp === 'ios');
+      var notice = phoneNotice();
       text.textContent = (lastClosed ? lastClosed + ' Close your other tabs and apps, then try again. ' : '') + notice.text;
       warning.hidden = false;
       if (help) help.hidden = false;

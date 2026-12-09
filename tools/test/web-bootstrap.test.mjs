@@ -312,18 +312,13 @@ test('each pick of files gets a folder of its own', () => {
   assert.equal(pickedMount(2), '/mnt/Picked files 2');
 });
 
-// --- Application iPhone et iPad : rien à télécharger -------------------------------
+// --- Téléphones : l'avertissement avant tout téléchargement ------------------------
 const { phoneNotice } = load();
 
-test('on a phone, the notice speaks of the download on the web, not in the app', () => {
-  const web = phoneNotice(false);
-  assert.match(web.text, /about 60 MB to download/);
-  assert.match(web.text, /the tab may close/);
-  assert.equal(web.status, 'Mobile device: nothing has been downloaded yet.');
-
-  const app = phoneNotice(true);
-  assert.doesNotMatch(app.text, /download|\btab\b/i);
-  assert.match(app.text, /the app may close/);
-  assert.match(app.text, /easier to use in landscape/);
-  assert.equal(app.status, 'Blender has not started yet.');
+test('on a phone, the notice speaks of memory, the download and landscape', () => {
+  const notice = phoneNotice();
+  assert.match(notice.text, /the tab may close/);
+  assert.match(notice.text, /about 60 MB to download/);
+  assert.match(notice.text, /easier to use in landscape/);
+  assert.equal(notice.status, 'Mobile device: nothing has been downloaded yet.');
 });
