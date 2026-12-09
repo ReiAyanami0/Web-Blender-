@@ -262,9 +262,75 @@
   ].join('\n');
   var PHONE_LAUNCH = { args: ['--threads', '2', '--python-expr', PHONE_SOLID_VIEW], pool: 6 };
 
-  /** Command-line arguments and worker pool for Blender, or null to keep its own. */
-  function launchOptions(phone) {
-    return phone ? PHONE_LAUNCH : null;
+  // --- 0c. WebGPU sans les formats de texture d'EEVEE -------------------------------
+  // Les shaders d'EEVEE écrivent des textures rg16unorm, rg11b10ufloat, r16float...
+  // (fonction « texture-formats-tier1 ») et lisent et écrivent des rgba16float
+  // (« texture-formats-tier2 »). Chrome et Edge les ont depuis la version 142, avec une
+  // carte graphique ; le WebGPU logiciel (SwiftShader), un Chrome plus ancien ou Firefox
+  // ne les ont pas. Material Preview, la vue Rendered ou F12 avec EEVEE y figeaient alors
+  // toute la page. Blender y démarre donc avec Workbench, à chaque fichier ouvert, et
+  // revient à Workbench, en disant pourquoi, si l'on choisit EEVEE ou Material Preview.
+  var EEVEE_FORMATS = ['texture-formats-tier1', 'texture-formats-tier2'];
+
+  /** True when a WebGPU adapter with these features cannot run EEVEE's shaders. */
+  function lacksEeveeFormats(features) {
+    return EEVEE_FORMATS.some(function (name) {
+      return !features.has(name);
+    });
+  }
+
+  var WORKBENCH_ONLY = [
+    'import bpy',
+    'from bpy.app.handlers import persistent',
+    "WEB_BLENDER_EEVEE = {'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'}",
+    'web_blender_owner = object()',
+    'def web_blender_tell():',
+    "    print('web-blender: EEVEE is not available, back to Workbench', flush=True)",
+    '    def draw(menu, _context):',
+    '        menu.layout.label(text="This browser\'s WebGPU lacks texture formats EEVEE needs: Blender renders with Workbench here.")',
+    "        menu.layout.label(text='Material Preview and EEVEE need Chrome or Edge 142+ with a graphics card.')",
+    '    try:',
+    "        bpy.context.window_manager.popup_menu(draw, title='EEVEE is not available', icon='INFO')",
+    '    except Exception:',
+    '        pass',
+    'def web_blender_workbench(tell=False):',
+    '    changed = False',
+    '    for scene in bpy.data.scenes:',
+    '        if scene.render.engine in WEB_BLENDER_EEVEE:',
+    "            scene.render.engine = 'BLENDER_WORKBENCH'",
+    '            changed = True',
+    '    for screen in bpy.data.screens:',
+    '        for area in screen.areas:',
+    '            for space in area.spaces:',
+    "                if space.type == 'VIEW_3D' and space.shading.type == 'MATERIAL':",
+    "                    space.shading.type = 'SOLID'",
+    '                    changed = True',
+    '    if changed and tell:',
+    '        web_blender_tell()',
+    'def web_blender_watch():',
+    '    bpy.msgbus.clear_by_owner(web_blender_owner)',
+    "    for key in ((bpy.types.RenderSettings, 'engine'), (bpy.types.View3DShading, 'type')):",
+    '        bpy.msgbus.subscribe_rna(key=key, owner=web_blender_owner, args=(),',
+    '                                 notify=lambda: web_blender_workbench(tell=True))',
+    '@persistent',
+    'def web_blender_workbench_only(*_):',
+    '    web_blender_workbench()',
+    '    web_blender_watch()',
+    'bpy.app.handlers.load_post.append(web_blender_workbench_only)',
+    'web_blender_workbench_only()',
+    "print('web-blender: limited GPU, Blender renders with Workbench', flush=True)",
+  ].join('\n');
+
+  /**
+   * Command-line arguments and worker pool (pool: undefined keeps Blender's) for a phone
+   * and for a WebGPU that cannot run EEVEE, or null to start Blender as it is.
+   */
+  function launchOptions(phone, limitedGpu) {
+    if (!limitedGpu) return phone ? PHONE_LAUNCH : null;
+    var args = ['--python-expr', WORKBENCH_ONLY];
+    return phone
+      ? { args: PHONE_LAUNCH.args.concat(args), pool: PHONE_LAUNCH.pool }
+      : { args: args, pool: undefined };
   }
 
   // --- 8a. Fichiers de l'appareil (logique pure) ------------------------------------
@@ -328,19 +394,9 @@
   }
 
   // --- 0b. Téléphones : l'avertissement ------------------------------------------
-  // Dans l'application iPhone et iPad (ios/), le site est déjà dans l'application : rien à
-  // télécharger, et c'est l'application, pas un onglet, qui se ferme faute de mémoire.
 
-  /** The notice shown on a phone before Blender starts: in the iOS app when `inApp`. */
-  function phoneNotice(inApp) {
-    if (inApp) {
-      return {
-        text:
-          'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
-          'memory (on an older device, the app may close), and it is easier to use in landscape.',
-        status: 'Blender has not started yet.',
-      };
-    }
+  /** The notice shown on a phone before Blender starts. */
+  function phoneNotice() {
     return {
       text:
         'Blender runs on a recent phone or tablet, but it is a tight fit: it needs a lot of ' +
@@ -357,6 +413,7 @@
     createTouchMouse: createTouchMouse,
     pace: pace,
     launchOptions: launchOptions,
+    lacksEeveeFormats: lacksEeveeFormats,
     pickedFolder: pickedFolder,
     blendToOpen: blendToOpen,
     pickedMount: pickedMount,
@@ -552,16 +609,26 @@
     syncInterface();
   }
 
+  // null tant que la sonde n'a pas répondu ; le lancement automatique l'attend (voir 0c).
+  var limitedGpu = null;
+  var NO_EEVEE_HINT =
+    "This browser's WebGPU lacks texture formats EEVEE needs: Blender renders with Workbench, " +
+    'without Material Preview. Chrome or Edge 142+ with a graphics card has them.';
+
   function probeGpu() {
-    if (!navigator.gpu) {
+    function noGpu() {
+      limitedGpu = false; // Blender ne démarrera pas : le lanceur le dit
       setCheck('check-webgpu', 'bad', 'No WebGPU');
+    }
+    if (!navigator.gpu) {
+      noGpu();
       return;
     }
     navigator.gpu
       .requestAdapter()
       .then(function (adapter) {
         if (!adapter) {
-          setCheck('check-webgpu', 'bad', 'No WebGPU');
+          noGpu();
           return;
         }
         var info = adapter.info || {};
@@ -569,12 +636,16 @@
         // Même règle que le lanceur pour reconnaître un rendu logiciel.
         var software =
           adapter.isFallbackAdapter || /swiftshader|software|llvmpipe|lavapipe|basic|warp|microsoft basic/i.test(desc);
-        if (software) setCheck('check-webgpu', 'warn', 'Software WebGPU');
-        else setCheck('check-webgpu', 'ok', 'WebGPU');
+        limitedGpu = lacksEeveeFormats(adapter.features);
+        var label = software ? 'Software WebGPU' : 'WebGPU';
+        if (limitedGpu) {
+          setCheck('check-webgpu', 'warn', label + ', no EEVEE');
+          setAttr(byId('check-webgpu'), 'title', NO_EEVEE_HINT);
+        } else {
+          setCheck('check-webgpu', software ? 'warn' : 'ok', label);
+        }
       })
-      .catch(function () {
-        setCheck('check-webgpu', 'bad', 'No WebGPU');
-      });
+      .catch(noGpu);
   }
 
   // --- 5. Stockage ---------------------------------------------------------------
@@ -628,14 +699,15 @@
       var btn = byId('start-btn');
       // Le lanceur n'attache onclick qu'une fois Blender téléchargé et décompressé.
       if (!btn || typeof btn.onclick !== 'function' || btn.disabled) return;
-      var options = launchOptions(onPhone);
+      if (limitedGpu === null) return; // la sonde WebGPU n'a pas encore répondu
+      var options = launchOptions(onPhone, limitedGpu);
       // Lu par le lanceur au clic : il l'ajoute à la ligne de commande de Blender.
       if (options) window.__BARGS = options.args.slice();
       btn.click();
       // Le lanceur définit window.Module de façon synchrone avant d'injecter blender.js.
       if (typeof window.Module === 'undefined') return;
       // Lu par blender.js quand il se charge, juste après (voir tools/web-patch.mjs).
-      if (options) window.Module.pthreadPoolSize = options.pool;
+      if (options && options.pool) window.Module.pthreadPoolSize = options.pool;
       launched = true;
       stop();
       setTimeout(focusCanvas, 500);
@@ -898,7 +970,7 @@
       var status = byId('splash-status');
       var help = byId('touch-help');
       if (!card || !warning || !text || !btn) return proceed();
-      var notice = phoneNotice(root.webBlenderApp === 'ios');
+      var notice = phoneNotice();
       text.textContent = (lastClosed ? lastClosed + ' Close your other tabs and apps, then try again. ' : '') + notice.text;
       warning.hidden = false;
       if (help) help.hidden = false;
