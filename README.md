@@ -15,7 +15,9 @@ it works as an ordinary web page, which can be hosted anywhere, GitHub Pages inc
 ## What you need
 
 - **A WebGPU browser**: on a computer, a recent Chrome or Edge (version 113 or later),
-  with hardware acceleration turned on.
+  with hardware acceleration turned on. EEVEE (Material Preview, Rendered view, F12 with
+  EEVEE) needs **version 142 or later** with a graphics card: elsewhere, Blender renders
+  with Workbench (see below).
 - **On a phone or tablet**, Blender runs, but it is a tight fit: you need a recent device,
   because the browser closes a tab that uses too much memory. Before downloading anything,
   the page says so, shows the touch gestures and waits for "Launch Blender". It then starts
@@ -30,6 +32,15 @@ it works as an ordinary web page, which can be hosted anywhere, GitHub Pages inc
 
 If the browser only has *software* WebGPU rendering (no GPU available), a warning is
 shown: tick the box to launch anyway. Blender will then be very slow.
+
+**Without EEVEE.** EEVEE's shaders use texture formats that WebGPU only offers with its
+`texture-formats-tier1` and `texture-formats-tier2` features: Chrome and Edge 142 or later
+with a graphics card have them; software WebGPU, older versions and Firefox do not. There,
+Material Preview, the Rendered view or F12 with EEVEE froze the whole page. The page now
+checks the adapter first (the WebGPU check reads "no EEVEE"), and Blender starts with
+**Workbench**, in every file it opens. Material Preview is then hidden, and the Rendered
+view and F12 render with Workbench. Picking EEVEE by hand is turned back, with a message
+that says why.
 
 **On a touch screen**, gestures are turned into mouse input for Blender:
 
@@ -172,6 +183,8 @@ response. On the first visit it must install first, hence the single reload of t
   graphics memory stays around 420 MB.
 - On phones, the 3D views of an opened file switch to **Solid** mode: Material Preview and
   Rendered start EEVEE, which on its own reserves more than 1 GB of graphics memory.
+- Where WebGPU lacks the texture formats EEVEE needs, Blender starts with Workbench (see
+  "Without EEVEE"), through a Python script `web-bootstrap.js` adds to its command line.
 
 ## Known limitations
 
@@ -191,6 +204,8 @@ response. On the first visit it must install first, hence the single reload of t
   the startup log and offers to reload.
 - On phones and tablets, Material Preview and Rendered (EEVEE) need more graphics memory
   than a phone allows: the page may be closed.
+- Without the `texture-formats-tier1` and `tier2` WebGPU features, there is no EEVEE:
+  Workbench renders instead (see "Without EEVEE"). There is no Cycles in this build.
 - On phones and tablets, the on-screen keyboard does not open: no text input and no
   keyboard shortcuts. Blender's interface, designed for a mouse, stays small there.
 - On iPhone and iPad, it has only been checked in emulation in Chromium: the memory iOS
