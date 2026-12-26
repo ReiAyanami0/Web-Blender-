@@ -8,9 +8,9 @@
 //                   service worker coi-sw.js qui doit prendre le relais.
 //   --base          sert le site sous un sous-chemin, comme https://<user>.github.io/<dépôt>/
 import { createServer } from 'node:http';
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const TYPES = {
@@ -66,11 +66,15 @@ export function createSiteServer({ root, isolation = true, base = '/' }) {
         headers['Cross-Origin-Embedder-Policy'] = 'require-corp';
         headers['Cross-Origin-Resource-Policy'] = 'cross-origin';
       }
+      if (req.method === 'HEAD') return res.writeHead(200, headers).end();
+      const handle = await open(file);
       res.writeHead(200, headers);
-      if (req.method === 'HEAD') return res.end();
-      createReadStream(file).pipe(res);
+      // pipeline() ferme le fichier même si le navigateur abandonne le téléchargement.
+      await pipeline(handle.createReadStream(), res);
     } catch (err) {
-      send(500, String(err));
+      // Réponse déjà commencée (téléchargement abandonné, lecture impossible) : on la coupe.
+      if (res.headersSent) res.destroy();
+      else send(500, String(err));
     }
   });
 }

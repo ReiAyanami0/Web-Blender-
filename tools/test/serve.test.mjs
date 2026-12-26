@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSiteServer } from '../serve.mjs';
@@ -80,6 +80,43 @@ test('never serves files outside the site root', async () => {
 
 test('unknown paths answer 404', async () => {
   await withServer({ root: makeRoot() }, async (url) => {
+    assert.equal((await fetch(url + '/missing.js')).status, 404);
+  });
+});
+
+/** How many times this process has `file` open. */
+function timesOpen(file) {
+  return readdirSync('/proc/self/fd').filter((fd) => {
+    try {
+      return readlinkSync(`/proc/self/fd/${fd}`) === file;
+    } catch {
+      return false; // closed since the listing
+    }
+  }).length;
+}
+
+test('a download the browser gives up on does not leave its file open', { skip: !existsSync('/proc/self/fd') }, async () => {
+  const root = makeRoot();
+  const file = join(root, 'blender.wasm.zst');
+  writeFileSync(file, Buffer.alloc(20e6));
+  await withServer({ root }, async (url) => {
+    for (let i = 0; i < 5; i++) {
+      const visit = new AbortController();
+      const res = await fetch(url + '/blender.wasm.zst', { signal: visit.signal });
+      await res.body.getReader().read();
+      visit.abort();
+    }
+    // The server hears about it a moment later.
+    for (let i = 0; i < 40 && timesOpen(file); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(timesOpen(file), 0);
+  });
+});
+
+// /proc/self/mem is a file that can be opened but whose first bytes cannot be read.
+test('a file that cannot be read fails its own request, not the server', { skip: !existsSync('/proc/self/mem') }, async () => {
+  await withServer({ root: '/proc/self' }, async (url) => {
+    const read = fetch(url + '/mem', { signal: AbortSignal.timeout(5000) }).then((res) => res.arrayBuffer());
+    await assert.rejects(read, (err) => err.name !== 'TimeoutError');
     assert.equal((await fetch(url + '/missing.js')).status, 404);
   });
 });
