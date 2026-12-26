@@ -62,8 +62,7 @@ function skipArrayHead(buf, pos) {
 /** URL inside the bundle → path relative to the site root ("/" → "index.html"). */
 function urlToPath(url) {
   const path = new URL(url).pathname.replace(/^\/+/, '');
-  if (path === '' || path.endsWith('/')) return path + 'index.html';
-  return decodeURIComponent(path);
+  return decodeURIComponent(path === '' || path.endsWith('/') ? path + 'index.html' : path);
 }
 
 /**

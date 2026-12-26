@@ -18,6 +18,11 @@ test('parseBundle prefers an explicit /index.html over the "/" entry', () => {
   assert.equal(parseBundle(buf).get('index.html').toString(), 'explicit');
 });
 
+test("parseBundle puts a folder's index page next to its other files, whatever its name", () => {
+  const buf = buildBundle({ '/my%20folder/': 'page', '/my%20folder/app.js': 'js' });
+  assert.deepEqual([...parseBundle(buf).keys()].sort(), ['my folder/app.js', 'my folder/index.html']);
+});
+
 test('parseBundle rejects a file that is not a web bundle', () => {
   assert.throws(() => parseBundle(Buffer.from('not a bundle at all')), /web bundle/i);
 });
